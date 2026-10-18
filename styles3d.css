@@ -1,0 +1,4 @@
+.wordmark em{display:inline-block;font-size:10px;letter-spacing:1px;font-style:normal;color:#101820;background:var(--acid);padding:3px 5px;vertical-align:middle;margin-left:9px;border-radius:2px}
+#graphics-error{z-index:30}
+body.racing .vignette{background:linear-gradient(0deg,#0710207a,transparent 30%),linear-gradient(#07102065,transparent 28%)}
+@media(max-width:600px){.wordmark{font-size:17px}.wordmark em{font-size:8px;margin-left:5px}.header-right{gap:4px}.header-right .icon-button{padding:8px;font-size:9px}}

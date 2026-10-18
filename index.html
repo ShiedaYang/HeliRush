@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0d1018">
+  <meta name="description" content="RR_Kobe 3D — 真实三维公路摩托竞速格斗，离线可玩。">
+  <title>RR_KOBE 3D · 公路狂飙</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles3d.css">
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="world" aria-label="摩托车赛道画面" tabindex="0"></canvas>
+    <div class="vignette" aria-hidden="true"></div>
+    <header class="brandbar"><a class="wordmark" href="./index.html">RR<span>_</span>KOBE <em>3D</em><small>公路狂飙</small></a><div class="header-right"><span class="edition">WEBGL / 3D</span><button id="camera" class="icon-button" aria-label="切换驾驶视角">视角 追尾</button><button id="sound" class="icon-button" aria-label="切换声音">声音 开</button><button id="fullscreen" class="icon-button" aria-label="全屏">全屏 ⛶</button></div></header>
+    <section id="menu" class="screen active">
+      <div class="hero"><div class="eyebrow"><i></i> THE ROAD HAS NO RULES</div><h1>公路<span>狂飙<span class="title-dot">.</span></span></h1><p class="hero-copy">油门到底。拳头说话。<br>在落日消失之前，把所有人甩在身后。</p><div class="menu-buttons"><button id="play" class="primary">开始比赛 <span>↗</span></button><button id="garage-open" class="secondary">车库 <span>↗</span></button><button id="help-open" class="text-button">操作指南 ↗</button></div><div class="pilot"><span class="pilot-icon">K</span><div><strong>KOBE / 独行骑手</strong><small id="pilot-stats">ROOKIE · $0</small></div></div></div>
+      <div class="race-picker"><div class="section-label">选择你的下一条公路 <span>01 — 03</span></div><div id="track-list"></div><div class="race-options"><label>难度 <select id="difficulty"><option value="easy">新手</option><option value="normal" selected>标准</option><option value="hard">硬核</option></select></label><label>模式 <select id="mode"><option value="quick">快速比赛</option><option value="career">生涯巡回赛</option></select></label></div><p class="fineprint">原创复古竞速格斗 · 无需联网 · 自动保存</p></div>
+      <footer class="menu-footer"><span>RIDE FAST. FIGHT DIRTY.</span><span>W A S D / 方向键 驾驶 <b>·</b> J K 攻击 <b>·</b> SHIFT 氮气</span><span>EST. 2026</span></footer>
+    </section>
+    <section id="hud" hidden aria-label="比赛仪表盘"><div class="hud-top"><div class="position"><small>POSITION</small><strong id="position">8<span>/ 8</span></strong></div><div class="race-meta"><strong id="race-title">落日海岸</strong><span id="race-timer">00:00.00</span></div><button id="pause-button" class="icon-button" aria-label="暂停比赛">暂停 Ⅱ</button></div><div class="route-progress"><div id="progress-fill"></div><span id="distance">0.00 / 4.5 KM</span></div><div id="race-message" role="status" aria-live="polite"></div><div id="countdown"></div><div class="hud-bottom"><div class="integrity"><small>车体耐久 <span id="health-number">100%</span></small><div class="meter"><div id="health-fill"></div></div><small>氮气 <span id="nitro-number">100%</span></small><div class="meter nitro"><div id="nitro-fill"></div></div></div><div class="speed"><span id="speed-number">000</span><div><strong>KM/H</strong><small id="gear">N</small></div></div><div class="race-mini"><span id="combat-stat">击倒 0</span><span id="race-status">保持油门 ↑</span></div></div></section>
+    <section id="pause" class="screen modal" hidden><div class="panel"><div class="eyebrow">TAKE A BREATHER</div><h2>暂停片刻</h2><p>公路会等你。准备好再出发。</p><button id="resume" class="primary">继续比赛 →</button><button id="restart" class="secondary">重新比赛</button><button id="quit" class="text-button">返回主菜单</button></div></section>
+    <section id="result" class="screen modal" hidden><div class="panel result-panel"><div class="eyebrow" id="result-eyebrow">FINISH LINE</div><h2 id="result-title">冲线！</h2><p id="result-description"></p><div id="result-stats" class="result-grid"></div><button id="result-next" class="primary">再战一场 →</button><button id="result-menu" class="secondary">返回车库 / 菜单</button></div></section>
+    <section id="garage" class="screen modal" hidden><div class="panel wide"><div class="eyebrow">BUILT FOR THE OPEN ROAD</div><h2>你的车库 <span id="cash"></span></h2><p>赚取奖金，升级座驾。每场比赛自动修复车体。</p><div id="upgrade-list"></div><button id="garage-close" class="secondary">返回公路 →</button><p class="fineprint" id="save-status"></p></div></section>
+    <section id="help" class="screen modal" hidden><div class="panel wide"><div class="eyebrow">KNOW YOUR MACHINE</div><h2>公路生存指南</h2><div class="controls-grid"><span><kbd>W / ↑</kbd> 加速</span><span><kbd>S / ↓</kbd> 刹车</span><span><kbd>A D / ← →</kbd> 转向</span><span><kbd>Shift / Space</kbd> 氮气加速</span><span><kbd>J</kbd> 向左出拳</span><span><kbd>K</kbd> 向右出拳</span><span><kbd>U / I</kbd> 左 / 右踢击</span><span><kbd>P / Esc</kbd> 暂停 / 继续</span><span><kbd>M</kbd> 静音</span><span><kbd>手柄</kbd> 左摇杆 · RT油门 · LT刹车</span></div><p>靠近对手并攻击：拳击快，踢击重。注意对手的红色攻击提示。偏离路面会减速；撞车会掉血并短暂失控。被警察贴近且速度过低时会被逮捕。耐久耗尽即比赛结束。</p><p>前三名通关生涯赛并解锁下一站，六站完成巡回赛。触屏用底部按钮驾驶；手柄 X / B 出拳、LB / RB 踢击、A 氮气、Start 暂停。</p><button id="help-close" class="primary">明白了 →</button></div></section>
+    <nav id="touch-controls" aria-label="触屏驾驶控制" hidden><div><button data-control="left" aria-label="左转">◀</button><button data-control="right" aria-label="右转">▶</button></div><div><button data-control="punchLeft">左拳</button><button data-control="punchRight">右拳</button><button data-control="boost">N₂O</button><button data-control="brake">刹车</button><button data-control="accelerate">油门</button></div></nav>
+    <section id="graphics-error" class="screen modal" hidden role="alert"><div class="panel"><div class="eyebrow">3D GRAPHICS</div><h2>需要 3D 图形支持</h2><p id="graphics-detail"></p><button id="graphics-retry" class="primary">重新加载 →</button></div></section>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script src="vendor/three.min.js"></script><script src="src/core.js"></script><script src="src/track3d.js"></script><script src="src/motion.js"></script><script src="src/renderer3d.js"></script><script src="src/audio.js"></script><script src="src/app.js"></script>
+</body>
+</html>
