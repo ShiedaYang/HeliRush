@@ -7,12 +7,29 @@
   const clamp = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
   const lerp = (start, end, fraction) => start + (end - start) * fraction;
   const SEGMENT = 40;
-  const ROAD_WIDTH = 950;
   const PLAYER_DEPTH = 850;
+  const AIRSPACE_HALF_WIDTH = 128;
+  const MAIN_HALF_WIDTH = 64;
+  const RACE_LAPS = 3;
+  const MIN_ALTITUDE = 8;
+  const MAX_ALTITUDE = 240;
+  const AIRCRAFT_RADIUS = 3.4;
+  const PICKUP_RADIUS = 10;
+  const IMPACT_DAMAGE = 25;
+  const IMPACT_SPEED = 150 / 3.6;
+  const WRONG_WAY_SECONDS = 3;
+  const GROUND_ALTITUDE = MIN_ALTITUDE - AIRCRAFT_RADIUS;
+  const RESPAWN_SECONDS = 3;
+  const MAX_HEALTH = 100;
+  const ATTACK_DAMAGE = 15;
+  const ELBOW_DURATION = .6;
+  const ELBOW_HIT_TIME = .26;
+  const KNOCKBACK_SPEED = 18;
+  const KNOCKBACK_DRAG = 4;
   const TRACKS = [
-    { id: 'coast', name: '落日海岸', english: 'SUNSET COAST', km: 4.5, length: 4500, color: '#ffb780', sky: ['#292844', '#e38b84', '#ffc898'], ground: ['#657364', '#5d6b5b'], road: ['#444653', '#40424f'], mountain: '#63577b', fog: '#d9a49b', seed: 27 },
-    { id: 'desert', name: '赤焰峡谷', english: 'RED CANYON', km: 5.2, length: 5200, color: '#e7b768', sky: ['#3b5669', '#c3a19b', '#f6c082'], ground: ['#bc825b', '#b57a53'], road: ['#55494a', '#514546'], mountain: '#a2615a', fog: '#deb38c', seed: 81 },
-    { id: 'night', name: '午夜霓虹', english: 'MIDNIGHT RUN', km: 4.8, length: 4800, color: '#b79bff', sky: ['#090d24', '#252344', '#66476c'], ground: ['#26333a', '#233036'], road: ['#30323f', '#2b2d3a'], mountain: '#25253f', fog: '#49435f', seed: 132 }
+    { id: 'coast', name: '云际新区', english: 'SKYLINE DISTRICT', km: 9, length: 9000, color: '#8ce5f6', sky: ['#345b86', '#8cc8dc', '#d7e5ed'], fog: '#b6cfdf', seed: 27 },
+    { id: 'desert', name: '暮光商务区', english: 'TWILIGHT DOWNTOWN', km: 10.4, length: 10400, color: '#ffba8e', sky: ['#3d355c', '#b67e9e', '#f3c4a4'], fog: '#c2a8b5', seed: 81 },
+    { id: 'night', name: '霓虹不夜城', english: 'NEON SKYWAY', km: 9.6, length: 9600, color: '#b79bff', sky: ['#080e27', '#252844', '#59516e'], fog: '#494b6d', seed: 132 }
   ];
   const DIFFICULTIES = {
     easy: { speed: .87, damage: .65, reward: .8, aggression: .5 },
@@ -20,10 +37,10 @@
     hard: { speed: 1.12, damage: 1.3, reward: 1.5, aggression: 1.5 }
   };
   const UPGRADES = [
-    { id: 'engine', name: '引擎调校', detail: '每级最高速度 +6%，加速 +8%', base: 500 },
-    { id: 'armor', name: '防撞车架', detail: '每级额外耐久 +20', base: 400 },
-    { id: 'nitro', name: '氮气系统', detail: '每级容量 +25%，回复 +15%', base: 450 },
-    { id: 'grip', name: '竞速轮胎', detail: '每级转向 +10%，弯道离心力 -15%', base: 350 }
+    { id: 'engine', name: '涡轴发动机', detail: '每级最高速度 +6%，推进加速 +8%', base: 500 },
+    { id: 'armor', name: '复活护盾', detail: '每级复活后的攻击保护 +0.35 秒，不减免碰撞伤害', base: 400 },
+    { id: 'nitro', name: '涡轮增压', detail: '每级冲刺值 +25%，回复 +15%', base: 450 },
+    { id: 'grip', name: '飞控伺服', detail: '每级转向速度 +6%，升降速度 +10%', base: 350 }
   ];
   function randomGenerator(seed) {
     let state = seed >>> 0;
@@ -49,11 +66,11 @@
       if (Number.isFinite(value)) save.upgrades[upgrade.id] = Math.floor(clamp(value, 0, 3));
     }
     if (raw.records && typeof raw.records === 'object') {
-      for (const track of TRACKS) {
-        for (const difficulty of Object.keys(DIFFICULTIES)) {
-          const key = track.id + ':' + difficulty;
-          if (Number.isFinite(raw.records[key]) && raw.records[key] > 0) save.records[key] = raw.records[key];
-        }
+      for (const track of TRACKS) for (const difficulty of Object.keys(DIFFICULTIES)) {
+        const key = track.id + ':' + difficulty;
+        if (Number.isFinite(raw.records[key]) && raw.records[key] > 0) save.records[key] = raw.records[key];
+        if (Number.isFinite(raw.records[key + ':3laps']) && raw.records[key + ':3laps'] > 0) save.records[key + ':3laps'] = raw.records[key + ':3laps'];
+        if (Number.isFinite(raw.records[key + ':3laps:city256']) && raw.records[key + ':3laps:city256'] > 0) save.records[key + ':3laps:city256'] = raw.records[key + ':3laps:city256'];
       }
     }
     save.sound = raw.sound !== false;
@@ -67,30 +84,256 @@
     if (!UPGRADES.some(item => item.id === id) || save.upgrades[id] >= 3) return false;
     const cost = upgradeCost(save, id);
     if (save.cash < cost) return false;
-    save.cash -= cost;
-    save.upgrades[id]++;
+    save.cash -= cost; save.upgrades[id]++;
     return true;
   }
-  function makeTrack(theme) {
-    const segments = [];
-    const random = randomGenerator(theme.seed);
-    for (let index = 0; index < 2000; index++) {
-      const curve = Math.sin(index / 31) * .53 + Math.sin(index / 67 + theme.seed) * .65;
-      const height = Math.sin(index / 49) * 390 + Math.sin(index / 21) * 130;
-      const objects = [];
-      if (index % 4 === 0) objects.push({ x: -(1.3 + random() * 1.8), type: theme.id === 'desert' ? 'cactus' : theme.id === 'night' ? 'building' : 'tree', size: .6 + random() * .6 });
-      if (index % 5 === 0) objects.push({ x: 1.4 + random() * 2.5, type: theme.id === 'desert' ? 'rock' : theme.id === 'night' ? 'lamp' : 'tree', size: .7 + random() * .5 });
-      if (index % 43 === 0) objects.push({ x: 1.6, type: 'sign', size: 1 });
-      segments.push({ index, curve, y: height, z: index * SEGMENT, objects });
+  function makeTrack(theme = TRACKS[0], length = theme.length) {
+    const layouts = {
+      coast: [[0, 0], [0, -1000, 180], [550, -1000, 180], [550, -500, 180], [1100, -500, 180], [1100, -1800, 180], [1600, -1800, 180], [1600, 800, 180], [0, 800, 180]],
+      desert: [[0, 0], [0, -1400, 190], [700, -1400, 190], [700, -850, 190], [1300, -850, 190], [1300, -2100, 190], [1850, -2100, 190], [1850, 800, 190], [1150, 800, 190], [1150, 250, 190], [550, 250, 190], [550, 800, 190], [0, 800, 190]],
+      night: [[0, 0], [0, -1200, 190], [600, -1200, 190], [600, -650, 190], [1200, -650, 190], [1200, -1850, 190], [1750, -1850, 190], [1750, 300, 190], [1150, 300, 190], [1150, 950, 190], [550, 950, 190], [550, 500, 180], [0, 500, 190]]
+    };
+    const points = layouts[theme.id] || layouts.coast;
+    const corners = points.map((point, index) => {
+      const before = points[(index + points.length - 1) % points.length]; const after = points[(index + 1) % points.length];
+      const incomingLength = Math.hypot(point[0] - before[0], point[1] - before[1]); const outgoingLength = Math.hypot(after[0] - point[0], after[1] - point[1]);
+      const incoming = [(point[0] - before[0]) / incomingLength, (point[1] - before[1]) / incomingLength];
+      const outgoing = [(after[0] - point[0]) / outgoingLength, (after[1] - point[1]) / outgoingLength];
+      const angle = Math.acos(clamp(incoming[0] * outgoing[0] + incoming[1] * outgoing[1], -1, 1));
+      const trim = angle < .001 ? 0 : Math.min(point[2] || 60, incomingLength * .4, outgoingLength * .4);
+      const handle = angle < .001 ? 0 : 4 / 3 * trim * Math.tan(angle / 4) / Math.tan(angle / 2);
+      const entry = point.slice(0, 2).map((value, axis) => value - incoming[axis] * trim);
+      const exit = point.slice(0, 2).map((value, axis) => value + outgoing[axis] * trim);
+      return { entry, exit, first: entry.map((value, axis) => value + incoming[axis] * handle), second: exit.map((value, axis) => value - outgoing[axis] * handle), trim };
+    });
+    const dense = []; let perimeter = 0; let heading = 0;
+    const append = point => {
+      if (dense.length) perimeter += Math.hypot(point[0] - dense[dense.length - 1].x, point[1] - dense[dense.length - 1].z);
+      dense.push({ x: point[0], z: point[1], distance: perimeter });
+    };
+    append(corners[0].exit);
+    for (let index = 1; index <= corners.length; index++) {
+      const corner = corners[index % corners.length]; const previous = dense[dense.length - 1];
+      const straightSteps = Math.max(1, Math.ceil(Math.hypot(corner.entry[0] - previous.x, corner.entry[1] - previous.z) / 2));
+      for (let sample = 1; sample <= straightSteps; sample++) append([lerp(previous.x, corner.entry[0], sample / straightSteps), lerp(previous.z, corner.entry[1], sample / straightSteps)]);
+      if (!corner.trim) continue;
+      const turnSteps = Math.ceil(corner.trim * 2);
+      for (let sample = 1; sample <= turnSteps; sample++) {
+        const fraction = sample / turnSteps;
+        append([0, 1].map(axis => (1 - fraction) ** 3 * corner.entry[axis] + 3 * (1 - fraction) ** 2 * fraction * corner.first[axis] + 3 * (1 - fraction) * fraction ** 2 * corner.second[axis] + fraction ** 3 * corner.exit[axis]));
+      }
     }
-    return segments;
+    const originHeading = Math.atan2(dense[1].x - dense[dense.length - 2].x, -(dense[1].z - dense[dense.length - 2].z));
+    const count = Math.ceil(length / 2); const scale = length / perimeter; let cursor = 0;
+    const nodes = Array.from({ length: count + 1 }, (_, index) => {
+      const distance = perimeter * index / count;
+      while (cursor < dense.length - 2 && dense[cursor + 1].distance < distance) cursor++;
+      const first = dense[cursor]; const second = dense[cursor + 1]; const fraction = (distance - first.distance) / (second.distance - first.distance);
+      const horizontal = (lerp(first.x, second.x, fraction) - dense[0].x) * scale; const depth = (lerp(first.z, second.z, fraction) - dense[0].z) * scale;
+      return { index, distance: length * index / count, x: horizontal * Math.cos(originHeading) + depth * Math.sin(originHeading), y: 0, z: -horizontal * Math.sin(originHeading) + depth * Math.cos(originHeading) };
+    });
+    for (let index = 0; index < count; index++) {
+      const before = nodes[(index + count - 1) % count]; const after = nodes[(index + 1) % count];
+      let angle = Math.atan2(after.x - before.x, -(after.z - before.z));
+      if (index) { while (angle - heading > Math.PI) angle -= Math.PI * 2; while (angle - heading < -Math.PI) angle += Math.PI * 2; }
+      heading = angle; nodes[index].heading = heading;
+    }
+    Object.assign(nodes[count], { x: nodes[0].x, z: nodes[0].z, heading: nodes[0].heading + Math.PI * 2 });
+    for (let index = 0; index < count; index++) nodes[index].curve = (nodes[index + 1].heading - nodes[index].heading) / (length / count);
+    nodes[count].curve = nodes[0].curve;
+    return nodes;
+  }
+  function loopDelta(delta, length) {
+    return ((delta + length / 2) % length + length) % length - length / 2;
+  }
+  function routePose(nodes, distance, lateral = 0) {
+    const length = nodes[nodes.length - 1].distance; const lap = Math.floor(distance / length);
+    const position = clamp((distance - lap * length) / length * (nodes.length - 1), 0, nodes.length - 1); const index = Math.min(nodes.length - 2, Math.floor(position));
+    const fraction = position - index; const first = nodes[index]; const second = nodes[index + 1];
+    const heading = lerp(first.heading, second.heading, fraction) + lap * Math.PI * 2;
+    return { x: lerp(first.x, second.x, fraction) + Math.cos(heading) * lateral * AIRSPACE_HALF_WIDTH, y: 0, z: lerp(first.z, second.z, fraction) + Math.sin(heading) * lateral * AIRSPACE_HALF_WIDTH, heading, pitch: 0, forwardX: Math.sin(heading), forwardZ: -Math.cos(heading), curve: lerp(first.curve, second.curve, fraction) };
+  }
+  function makeCorners(nodes) {
+    const turns = []; const step = nodes[nodes.length - 1].distance / (nodes.length - 1); let current = null;
+    for (const node of nodes.slice(0, -1)) {
+      if (Math.abs(node.curve) < .0025) { current = null; continue; }
+      const side = Math.sign(node.curve);
+      if (!current || current.side !== side) { current = { entry: node.distance, exit: node.distance, side, angle: 0, peak: 0, type: '急转弯' }; turns.push(current); }
+      current.exit = node.distance + step; current.angle += Math.abs(node.curve) * step; current.peak = Math.max(current.peak, Math.abs(node.curve));
+    }
+    const corners = [];
+    for (let index = 0; index < turns.length; index++) {
+      const turn = turns[index]; const next = turns[index + 1];
+      if (next && turn.side === next.side && next.entry - turn.exit < MAIN_HALF_WIDTH * 3 && turn.angle + next.angle > Math.PI * .8) {
+        corners.push({ ...turn, exit: next.exit, angle: turn.angle + next.angle, peak: Math.max(turn.peak, next.peak), type: '发卡弯' }); index++;
+      } else corners.push({ ...turn });
+    }
+    for (let index = 0; index < corners.length; index++) {
+      const corner = corners[index]; const next = corners[index + 1];
+      if (next && corner.type !== '发卡弯' && next.type !== '发卡弯' && corner.side !== next.side && next.entry - corner.exit < MAIN_HALF_WIDTH * 4) corner.type = next.type = '急S弯';
+      corner.distance = (corner.entry + corner.exit) / 2; corner.number = index + 1; corner.speed = Math.round(Math.sqrt(10 / corner.peak) * 3.6 / 5) * 5;
+    }
+    return corners;
+  }
+  function aircraftPose(nodes, entity) {
+    const pose = routePose(nodes, entity.distance, entity.x);
+    if (Number.isFinite(entity.worldX) && entity.poseDistance === entity.distance && entity.poseX === entity.x) { pose.x = entity.worldX; pose.z = entity.worldZ; }
+    if (Number.isFinite(entity.heading)) { pose.heading = entity.heading; pose.forwardX = Math.sin(entity.heading); pose.forwardZ = -Math.cos(entity.heading); }
+    return pose;
+  }
+  function projectFlight(nodes, distance, horizontal, depth, travel) {
+    const length = nodes[nodes.length - 1].distance; const spacing = length / (nodes.length - 1);
+    let nearest = null;
+    for (let offset = -45; offset <= 45; offset++) {
+      const start = Math.floor(distance / spacing) * spacing + offset * spacing;
+      const first = routePose(nodes, start); const second = routePose(nodes, start + spacing);
+      const deltaX = second.x - first.x; const deltaZ = second.z - first.z;
+      const fraction = clamp(((horizontal - first.x) * deltaX + (depth - first.z) * deltaZ) / (deltaX * deltaX + deltaZ * deltaZ), 0, 1);
+      const separation = Math.hypot(horizontal - lerp(first.x, second.x, fraction), depth - lerp(first.z, second.z, fraction));
+      if (!nearest || separation < nearest.separation) nearest = { distance: start + fraction * spacing, separation };
+    }
+    const progress = Math.max(0, distance + clamp(nearest.distance - distance, -travel * 2 - .1, travel * 2 + .1));
+    const center = routePose(nodes, progress);
+    return { distance: progress, x: ((horizontal - center.x) * Math.cos(center.heading) + (depth - center.z) * Math.sin(center.heading)) / AIRSPACE_HALF_WIDTH, separation: nearest.separation };
   }
   function segmentAt(segments, distance) {
     return segments[((Math.floor(distance / SEGMENT) % segments.length) + segments.length) % segments.length];
   }
-  function heightAt(segments, distance) {
-    const index = Math.floor(distance / SEGMENT);
-    return lerp(segmentAt(segments, distance).y, segmentAt(segments, (index + 1) * SEGMENT).y, ((distance % SEGMENT) + SEGMENT) % SEGMENT / SEGMENT);
+  function heightAt() { return 0; }
+  function makeCity(theme, length = theme.length, nodes = makeTrack(theme, length)) {
+    const random = randomGenerator(theme.seed); const obstacles = [];
+    const append = building => obstacles.push({ id: obstacles.length, type: 'building', bottom: 0, style: Math.floor(random() * 4), ...building, height: Math.max(building.height, MAX_ALTITUDE + 40 + building.height * .2) });
+    const spacing = length / Math.ceil(length / 18);
+    for (let distance = 0; distance < length - .01; distance += spacing) for (const side of [-1, 1]) {
+      const lateral = side * (AIRSPACE_HALF_WIDTH + 12) / AIRSPACE_HALF_WIDTH;
+      const previous = routePose(nodes, distance - spacing / 2, lateral); const next = routePose(nodes, distance + spacing / 2, lateral);
+      append({ zone: 'boundary', side, x: lateral, distance, width: 24, depth: Math.hypot(next.x - previous.x, next.z - previous.z) + 10, height: 300 + random() * 70 });
+    }
+    let bay = 0;
+    for (let distance = 380; distance < length - 200; distance += 135) {
+      const side = bay % 2 ? -1 : 1;
+      append({ zone: 'main', x: side * (26 + random() * 18) / AIRSPACE_HALF_WIDTH, distance: distance + random() * 12, width: 14 + random() * 10, depth: 22 + random() * 12, height: 82 + random() * 125 });
+      for (const bank of [-1, 1]) append({ zone: 'outer', x: bank * (83 + random() * 18) / AIRSPACE_HALF_WIDTH, distance: distance + bank * 32, width: 18 + random() * 12, depth: 28 + random() * 14, height: 112 + random() * 110 });
+      bay++;
+    }
+    for (let distance = 65; distance < length; distance += 100) for (const side of [-1, 1]) {
+      const building = { zone: 'skyline', x: side * (230 + random() * 60) / AIRSPACE_HALF_WIDTH, distance, width: 38 + random() * 24, depth: 40 + random() * 20, height: 180 + random() * 220 };
+      const pose = routePose(nodes, distance, building.x); const clearance = AIRSPACE_HALF_WIDTH + Math.hypot(building.width, building.depth) / 2 + 8;
+      if (!nodes.some((node, index) => index % 8 === 0 && Math.hypot(node.x - pose.x, node.z - pose.z) < clearance)) append(building);
+    }
+    return obstacles.sort((first, second) => first.distance - second.distance);
+  }
+  function makeTraffic(theme, length = theme.length) {
+    const random = randomGenerator(theme.seed + 413); const types = ['basketball', 'hoop', 'airliner', 'flyingCar', 'ufo', 'bird', 'rocket'];
+    const shapes = {
+      basketball: { width: 7, depth: 7, height: 7, speed: 19, radius: 3.5, name: '漂浮篮球' },
+      hoop: { width: 14, depth: 18, height: 24, speed: 14, radius: 16, name: '飞行篮筐' },
+      airliner: { width: 35, depth: 40, height: 16, speed: 88, radius: 28, name: '逆向客机' },
+      flyingCar: { width: 8, depth: 13, height: 8, speed: 42, radius: 9, name: '飞行汽车' },
+      ufo: { width: 18, depth: 18, height: 8, speed: 36, radius: 14, name: 'UFO' },
+      bird: { width: 10, depth: 6, height: 5, speed: 28, radius: 7, name: '飞鸟' },
+      rocket: { width: 7, depth: 26, height: 7, speed: 130, radius: 15, name: '逆向火箭' }
+    };
+    const count = Math.ceil(length / 540) * 3;
+    return Array.from({ length: count }, (_, index) => {
+      const type = types[index % types.length]; const shape = shapes[type]; const lane = index % 3 === 0 ? (index % 2 ? -30 : 30) : index % 3 === 1 ? -92 : 92;
+      const phase = random() * Math.PI * 2; const sway = trafficSway(type); const baseAltitude = 55 + index % 4 * 39;
+      return { id: index, type, zone: index % 3 === 0 ? 'main' : 'outer', ...shape, distance: 520 + index * length / count, x: (lane + Math.sin(phase) * sway) / AIRSPACE_HALF_WIDTH, baseX: lane / AIRSPACE_HALF_WIDTH, altitude: baseAltitude + Math.sin(phase) * (type === 'basketball' ? 7 : 3), baseAltitude, phase, speed: shape.speed * (.9 + random() * .2), cooldown: 0 };
+    });
+  }
+  function trafficSway(type) { return type === 'airliner' || type === 'rocket' ? 1.8 : type === 'hoop' ? 5 : 8; }
+  function makeClouds(theme, length = theme.length) {
+    const random = randomGenerator(theme.seed + 817);
+    return Array.from({ length: Math.ceil(length / 420) }, (_, index) => ({ id: index, distance: 280 + index * 420, x: [-28, 34, 0, 82, -82][index % 5] / AIRSPACE_HALF_WIDTH, altitude: [60, 138, 190, 95][index % 4], width: 34 + random() * 12, height: 17 + random() * 8, depth: 45 + random() * 14, phase: random() * Math.PI * 2 }));
+  }
+  function cloudCover(nodes, clouds, entity) {
+    const pose = aircraftPose(nodes, entity); let density = 0;
+    for (const cloud of clouds) {
+      const center = routePose(nodes, cloud.distance, cloud.x); const horizontal = pose.x - center.x; const depth = pose.z - center.z;
+      const across = horizontal * Math.cos(center.heading) + depth * Math.sin(center.heading); const along = horizontal * center.forwardX + depth * center.forwardZ;
+      const separation = Math.hypot(across / cloud.width, (entity.altitude - cloud.altitude) / cloud.height, along / cloud.depth);
+      density = Math.max(density, clamp((1 - separation) * 2, 0, 1));
+    }
+    return density;
+  }
+  function makePickups(theme, length = theme.length) {
+    const pickups = [];
+    for (let distance = 150, index = 0; distance < length - 120; distance += 240, index++) {
+      pickups.push({ id: index * 2, type: 'nitro', distance, x: (index % 2 ? -12 : 12) / AIRSPACE_HALF_WIDTH, altitude: [58, 135, 185][index % 3], radius: 3.5, cooldown: 0 });
+      pickups.push({ id: index * 2 + 1, type: 'health', distance: distance + 105, x: (index % 2 ? 10 : -10) / AIRSPACE_HALF_WIDTH, altitude: [58, 135, 185][index % 3], radius: 3.5, cooldown: 0 });
+    }
+    return pickups;
+  }
+  function pickupHit(nodes, pickup, previous, current) {
+    const start = aircraftPose(nodes, previous); const end = aircraftPose(nodes, current); const center = routePose(nodes, pickup.distance, pickup.x);
+    const delta = [end.x - start.x, current.altitude - previous.altitude, end.z - start.z]; const origin = [start.x - center.x, previous.altitude - pickup.altitude, start.z - center.z];
+    const denominator = delta.reduce((sum, value) => sum + value * value, 0); const fraction = denominator ? clamp(-origin.reduce((sum, value, axis) => sum + value * delta[axis], 0) / denominator, 0, 1) : 0;
+    return Math.hypot(...origin.map((value, axis) => value + delta[axis] * fraction)) <= (pickup.collectRadius || PICKUP_RADIUS) + AIRCRAFT_RADIUS;
+  }
+  function movingHit(nodes, vehicle, previous, current, beforeVehicle = vehicle, afterVehicle = vehicle) {
+    const first = aircraftPose(nodes, previous); const last = aircraftPose(nodes, current);
+    const start = routePose(nodes, beforeVehicle.distance, beforeVehicle.x); const end = routePose(nodes, afterVehicle.distance, afterVehicle.x);
+    const relativeStart = [first.x - start.x, previous.altitude - beforeVehicle.altitude, first.z - start.z];
+    const relativeEnd = [last.x - end.x, current.altitude - afterVehicle.altitude, last.z - end.z];
+    const sphere = (center, radius) => {
+      const origin = relativeStart.map((value, axis) => value - center[axis]); const delta = relativeEnd.map((value, axis) => value - relativeStart[axis]);
+      const denominator = delta.reduce((sum, value) => sum + value * value, 0);
+      const fraction = denominator ? clamp(-origin.reduce((sum, value, axis) => sum + value * delta[axis], 0) / denominator, 0, 1) : 0;
+      return Math.hypot(...origin.map((value, axis) => value + delta[axis] * fraction)) < radius + AIRCRAFT_RADIUS;
+    };
+    if (!sphere([0, 0, 0], Math.hypot(vehicle.width / 2, vehicle.depth / 2, vehicle.height / 2) + 3)) return false;
+    const local = value => ({ x: (value[0] * Math.cos(end.heading) + value[2] * Math.sin(end.heading)) / AIRSPACE_HALF_WIDTH, altitude: value[1], distance: value[0] * end.forwardX + value[2] * end.forwardZ });
+    const box = (width, depth, height, lift = 0, along = 0, across = 0) => obstacleHit({ x: across / AIRSPACE_HALF_WIDTH, distance: along, width, depth, bottom: lift - height / 2, height: lift + height / 2 }, local(relativeStart), local(relativeEnd)) !== null;
+    if (vehicle.type === 'basketball') return sphere([0, 0, 0], 3.5);
+    if (vehicle.type === 'hoop') {
+      for (let index = 0; index < 16; index++) {
+        const angle = index / 16 * Math.PI * 2; const horizontal = Math.cos(angle) * 4; const along = -5 + Math.sin(angle) * 4;
+        if (sphere([Math.cos(end.heading) * horizontal + end.forwardX * along, 0, Math.sin(end.heading) * horizontal + end.forwardZ * along], .4)) return true;
+      }
+      return box(14, 1, 10, 5) || box(6, 6, 5, -3, -5);
+    }
+    const parts = vehicle.type === 'airliner' ? [[5, 38, 6, 0], [35, 12, 1.4, -1], [15, 5, 1.3, 3, 12], [1.3, 7, 8, 4, 13], [3.4, 6, 3.4, -3, -1, -8], [3.4, 6, 3.4, -3, -1, 8]] : vehicle.type === 'ufo' ? [[18, 18, 4, 0], [8, 8, 5, 2.5]] : vehicle.type === 'bird' ? [[10, 6, 5, 0]] : vehicle.type === 'rocket' ? [[4, 20, 4, -0], [7, 6, 7, 0, 4]] : [[8, 13, 6, 1]];
+    return parts.some(part => box(...part));
+  }
+  function predictedAxis(origin, velocity, destination, limit, acceleration, response, seconds) {
+    const target = clamp((destination - origin) * response, -limit, limit); const ramp = Math.abs(target - velocity) / acceleration;
+    const elapsed = Math.min(seconds, ramp); const movement = velocity * elapsed + Math.sign(target - velocity) * acceleration * elapsed * elapsed / 2 + target * Math.max(0, seconds - ramp);
+    return origin + (destination >= origin ? Math.min(destination - origin, movement) : Math.max(destination - origin, movement));
+  }
+  function obstacleHit(obstacle, previous, current, radius = AIRCRAFT_RADIUS, nodes = null, frame = null, previousPose = null, currentPose = null) {
+    if (Math.max(previous.altitude, current.altitude) <= obstacle.bottom - radius || Math.min(previous.altitude, current.altitude) >= obstacle.height + radius) return null;
+    const centers = [obstacle.x * AIRSPACE_HALF_WIDTH, (obstacle.bottom + obstacle.height) / 2, obstacle.distance];
+    const extents = [obstacle.width / 2 + radius, (obstacle.height - obstacle.bottom) / 2 + radius, obstacle.depth / 2 + radius];
+    let start = [previous.x * AIRSPACE_HALF_WIDTH, previous.altitude, previous.distance];
+    let end = [current.x * AIRSPACE_HALF_WIDTH, current.altitude, current.distance];
+    if (nodes) {
+      const center = frame || routePose(nodes, obstacle.distance, obstacle.x);
+      const project = (entity, pose) => {
+        pose = pose || aircraftPose(nodes, entity); const horizontal = pose.x - center.x; const depth = pose.z - center.z;
+        return [centers[0] - horizontal * center.forwardZ + depth * center.forwardX, entity.altitude, centers[2] + horizontal * center.forwardX + depth * center.forwardZ];
+      };
+      start = project(previous, previousPose); end = project(current, currentPose);
+    }
+    let enter = 0;
+    let exit = 1;
+    for (let axis = 0; axis < 3; axis++) {
+      const minimum = centers[axis] - extents[axis];
+      const maximum = centers[axis] + extents[axis];
+      const direction = end[axis] - start[axis];
+      if (Math.abs(direction) < 1e-9) {
+        if (start[axis] <= minimum || start[axis] >= maximum) return null;
+      } else {
+        const first = (minimum - start[axis]) / direction;
+        const second = (maximum - start[axis]) / direction;
+        enter = Math.max(enter, Math.min(first, second));
+        exit = Math.min(exit, Math.max(first, second));
+        if (enter >= exit) return null;
+      }
+    }
+    return exit <= 1e-8 ? null : enter;
+  }
+  function buildingImpactDamage(speed, maximum = 65) {
+    return Math.round(IMPACT_DAMAGE + (MAX_HEALTH - IMPACT_DAMAGE) * clamp((Math.abs(speed) - IMPACT_SPEED) / Math.max(1, maximum - IMPACT_SPEED), 0, 1) + 1e-9);
   }
   class Race {
     constructor(options = {}) {
@@ -98,198 +341,560 @@
       this.difficulty = DIFFICULTIES[options.difficulty] ? options.difficulty : 'normal';
       this.rules = DIFFICULTIES[this.difficulty];
       this.upgrades = normalizeSave({ ...defaultSave(), upgrades: options.upgrades }).upgrades;
-      this.stage = options.stage || 0;
-      this.length = this.theme.length * (options.career ? 1 + this.stage * .055 : 1);
-      this.career = !!options.career;
-      this.segments = makeTrack(this.theme);
+      this.stage = options.stage || 0; this.career = !!options.career;
+      this.length = this.theme.length * (this.career ? 1 + this.stage * .055 : 1);
+      this.laps = RACE_LAPS; this.raceDistance = this.length * this.laps;
+      this.segments = makeTrack(this.theme, this.length); this.corners = makeCorners(this.segments); this.buildings = makeCity(this.theme, this.length, this.segments); this.buildingFrames = new WeakMap();
       this.random = randomGenerator(options.seed === undefined ? Date.now() : options.seed);
-      this.state = 'countdown';
-      this.countdown = 3;
-      this.time = 0;
-      this.totalTime = 0;
-      this.distance = 0;
-      this.speed = 0;
-      this.x = 0;
-      this.lean = 0;
-      this.maxHealth = 100 + this.upgrades.armor * 20;
-      this.health = this.maxHealth;
-      this.maxNitro = 100 + this.upgrades.nitro * 25;
-      this.nitro = this.maxNitro;
-      this.maxSpeed = 77 * (1 + this.upgrades.engine * .06);
-      this.boosting = false;
-      this.cooldown = 0;
-      this.attackAnimation = 0;
-      this.attackSide = 0;
-      this.attackKind = 'punch';
-      this.crashTimer = 0;
-      this.invulnerable = 0;
-      this.arrest = 0;
-      this.knockouts = 0;
-      this.hits = 0;
-      this.crashes = 0;
-      this.position = 8;
-      this.events = [];
-      this.result = null;
+      this.state = 'countdown'; this.countdown = 3;
+      this.time = 0; this.totalTime = 0; this.distance = 0; this.speed = 0;
+      this.x = 0; this.altitude = 58; this.verticalSpeed = 0; this.lateralSpeed = 0; this.lean = 0; this.pitch = 0;
+      this.heading = 0; this.yawSpeed = 0; this.respawnTimer = 0; this.respawnGeneration = 0;
+      this.maxHealth = MAX_HEALTH; this.health = this.maxHealth;
+      this.maxNitro = 100 + this.upgrades.nitro * 25; this.nitro = 0;
+      this.maxSpeed = 65 * (1 + this.upgrades.engine * .06); this.boosting = false; this.boostExhausted = false;
+      this.cooldown = 0; this.attackAnimation = 0; this.attackSide = 0; this.attackStartedAt = -1; this.attackHitPending = false;
+      this.crashTimer = 0; this.invulnerable = 0; this.arrest = 0;
+      this.knockouts = 0; this.hits = 0; this.crashes = 0; this.position = 8;
+      this.events = []; this.result = null;
+      this.wrongWayTime = 0; this.aircraftContacts = new Map();
+      this.knockbackX = 0; this.knockbackZ = 0;
       const names = ['VIPER', 'RAVEN', 'BLAZE', 'GHOST', 'DIESEL', 'NOVA', 'REAPER'];
       const colors = ['#fd715f', '#b8a0ff', '#ffc94f', '#8dd9dc', '#60ce97', '#ea7cae', '#eee4cf'];
-      this.riders = names.map((name, index) => ({
-        id: index, name, color: colors[index], x: (index % 3 - 1) * .55,
-        distance: 18 + index * 23, speed: 0, targetSpeed: (66 + this.random() * 9) * this.rules.speed * (1 + this.stage * .012),
-        health: 100, down: 0, cooldown: 1 + this.random() * 3, attack: 0, side: 0, finished: false, finishTime: null
-      }));
-      this.police = { id: 99, name: 'POLICE', color: '#e5edf6', x: -.65, distance: -350, speed: 0, health: 180, down: 0, cooldown: 3, attack: 0, side: 0, police: true };
-      this.traffic = [];
-      for (let index = 0; index < 36; index++) {
-        const oncoming = index % 4 === 0;
-        this.traffic.push({ id: index, type: index % 5 === 0 ? 'truck' : 'car', x: oncoming ? -.75 : [-.25, .25, .75][index % 3], distance: 250 + index * 205 + this.random() * 90, speed: oncoming ? -24 : 20 + this.random() * 14, color: ['#db9165', '#c9d3d5', '#8faeb8', '#9988c0'][index % 4], hitCooldown: 0 });
-      }
+      this.riders = names.map((name, index) => ({ id: index, name, color: colors[index], x: (index % 3 - 1) * 18 / AIRSPACE_HALF_WIDTH, altitude: 58 + index % 3 * 4, distance: 22 + index * 27, speed: 0, targetSpeed: (55 + this.random() * 8) * this.rules.speed * (1 + this.stage * .012), health: 100, down: 0, cooldown: 2 + this.random() * 3, attack: 0, side: 0, finished: false }));
+      this.police = { id: 99, name: 'SKY POLICE', color: '#e5edf6', x: -.65, altitude: 58, distance: -350, speed: 0, health: MAX_HEALTH, down: 0, cooldown: 3, attack: 0, side: 0, police: true };
+      this.traffic = makeTraffic(this.theme, this.length);
+      this.clouds = makeClouds(this.theme, this.length); this.cloudCover = 0;
+      this.pickups = makePickups(this.theme, this.length).filter(pickup => !this.nearbyBuildings(pickup).some(building => this.buildingHit(building, pickup, pickup, pickup.radius + AIRCRAFT_RADIUS) !== null));
     }
     emit(type, text, extra = {}) { this.events.push({ type, text, ...extra }); }
     drainEvents() { const events = this.events; this.events = []; return events; }
     pause() { if (this.state === 'running' || this.state === 'countdown') { this.previousState = this.state; this.state = 'paused'; } }
     resume() { if (this.state === 'paused') this.state = this.previousState || 'running'; }
-    attack(side, kind) {
-      if (this.state !== 'running' || this.cooldown > 0 || this.crashTimer > 0) return false;
-      this.attackSide = side;
-      this.attackKind = kind;
-      this.attackAnimation = kind === 'kick' ? .4 : .26;
-      this.cooldown = kind === 'kick' ? .85 : .42;
+    navigation() {
+      const pose = aircraftPose(this.segments, this); const target = routePose(this.segments, this.distance + clamp(this.speed * .65 + 22, 25, 55));
+      const bearing = Math.atan2(target.x - pose.x, -(target.z - pose.z));
+      const error = loopDelta(bearing - this.heading, Math.PI * 2);
+      const local = ((this.distance % this.length) + this.length) % this.length;
+      const corner = this.corners.find(turn => turn.exit >= local) || this.corners[0];
+      return { error, corner, remaining: corner.entry >= local || corner.exit >= local ? Math.max(0, corner.entry - local) : corner.entry + this.length - local };
+    }
+    wreck(reason) {
+      if (this.respawnTimer > 0) return;
+      this.health = 0; this.speed = 0; this.yawSpeed = 0; this.lateralSpeed = 0; this.verticalSpeed = 0; this.boosting = false;
+      this.knockbackX = 0; this.knockbackZ = 0; if (this.wallContacts) this.wallContacts.clear();
+      this.respawnTimer = RESPAWN_SECONDS; this.attackAnimation = 0; this.attackHitPending = false; this.arrest = 0; this.wrongWayTime = 0; this.crashes++;
+      this.emit('crash', reason + ' · 3 秒后自动复活');
+    }
+    respawn() {
+      this.safeSpawn(this);
+      this.worldX = undefined; this.worldZ = undefined; this.heading = routePose(this.segments, this.distance).heading;
+      this.health = this.maxHealth; this.nitro = this.maxNitro; this.invulnerable = 3 + this.upgrades.armor * .35; this.crashTimer = 0; this.respawnTimer = 0; this.respawnGeneration++;
+      this.emit('go', '已复活 · 攻击保护生效 · Shift 加速');
+    }
+    safeSpawn(entity) {
+      entity.knockbackX = 0; entity.knockbackZ = 0; if (entity.wallContacts) entity.wallContacts.clear();
+      const distance = Math.max(0, entity.distance - 12); const altitude = clamp(Math.max(135, entity.altitude), 135, 195);
+      const overhead = this.nearbyBuildings({ distance, x: 0, altitude }).map(building => building.height + AIRCRAFT_RADIUS + 5).filter(height => height <= MAX_ALTITUDE - 15);
+      const heights = [...new Set([altitude, ...overhead, 135, 180])];
+      for (const offset of [0, -25, -60, -120, -240, -400]) for (const lateral of [0, -20, 20, -44, 44, -70, 70, -100, 100]) for (const height of heights) {
+        const candidate = { distance: Math.max(0, distance + offset), x: lateral / AIRSPACE_HALF_WIDTH, altitude: height };
+        const clear = [0, 16, 32].every(ahead => {
+          const probe = { ...candidate, distance: candidate.distance + ahead };
+          return !this.nearbyBuildings(probe).some(building => this.buildingHit(building, probe, probe, AIRCRAFT_RADIUS + 2) !== null);
+        });
+        if (clear) { Object.assign(entity, candidate); entity.worldX = undefined; entity.worldZ = undefined; return; }
+      }
+      entity.distance = 0; entity.x = 0; entity.altitude = 135; entity.worldX = undefined; entity.worldZ = undefined;
+    }
+    collisionDamage(entity, amount, reason, credited = false) {
+      if (entity === this) {
+        if (this.respawnTimer > 0) return;
+        this.health = Math.max(0, this.health - amount);
+        if (this.health === 0) this.wreck(reason); else this.emit('hurt', reason + ' -' + amount + ' 生命');
+      } else {
+        if (entity.down > 0) return;
+        entity.health = Math.max(0, entity.health - amount);
+        if (entity.health === 0) {
+          entity.down = RESPAWN_SECONDS; entity.speed = 0; entity.plan = null; entity.attackHitPending = false; entity.knockbackX = 0; entity.knockbackZ = 0;
+          if (credited) { this.knockouts++; this.emit('knockout', '击落 ' + entity.name + '  +$100'); }
+        }
+      }
+    }
+    trafficCollision(entity, vehicle) {
+      if ((entity === this ? this.respawnTimer : entity.down) > 0) return false;
+      if (!vehicle.contacts) vehicle.contacts = new Map();
+      const key = entity === this ? 'player' : entity.id;
+      if ((vehicle.contacts.get(key) || 0) > this.time) return false;
+      vehicle.contacts.set(key, this.time + 1);
+      if (vehicle.type === 'basketball') {
+        this.collisionDamage(entity, IMPACT_DAMAGE, '撞上篮球'); entity.speed *= .6;
+      } else if (entity === this) this.wreck('撞上' + vehicle.name);
+      else { entity.down = RESPAWN_SECONDS; entity.health = 0; entity.speed = 0; entity.plan = null; entity.knockbackX = 0; entity.knockbackZ = 0; }
+      if (entity !== this) entity.trafficContacts = (entity.trafficContacts || 0) + 1;
+      return true;
+    }
+    updateWallContacts(entity) {
+      if (!entity.wallContacts) return;
+      for (const building of entity.wallContacts) if (this.buildingHit(building, entity, entity, AIRCRAFT_RADIUS + .8) === null) entity.wallContacts.delete(building);
+    }
+    buildingCollision(entity, building, speed) {
+      if ((entity === this ? this.respawnTimer : entity.down) > 0) return;
+      if (!entity.wallContacts) entity.wallContacts = new Set();
+      const fresh = !entity.wallContacts.has(building); entity.wallContacts.add(building);
+      entity.speed = 0; entity.lateralSpeed = 0; entity.verticalSpeed = 0; entity.knockbackX = 0; entity.knockbackZ = 0;
+      if (entity !== this) { entity.plan = null; entity.nextPlan = 0; }
+      if (fresh) this.collisionDamage(entity, buildingImpactDamage(speed, entity === this ? this.maxSpeed : entity.targetSpeed || this.maxSpeed), '撞上大楼');
+    }
+    applyKnockback(source, target, side) {
+      if (target.health <= 0 || (target === this ? this.respawnTimer : target.down) > 0) { target.knockbackX = 0; target.knockbackZ = 0; return; }
+      const pose = aircraftPose(this.segments, source);
+      let horizontal = (target.knockbackX || 0) + Math.cos(pose.heading) * side * KNOCKBACK_SPEED;
+      let depth = (target.knockbackZ || 0) + Math.sin(pose.heading) * side * KNOCKBACK_SPEED;
+      const factor = Math.min(1, 32 / Math.hypot(horizontal, depth)); horizontal *= factor; depth *= factor;
+      target.knockbackX = horizontal; target.knockbackZ = depth;
+      if (target !== this) { target.nextPlan = 0; target.plan = null; }
+    }
+    advanceKnockback(entity, dt) {
+      const decay = Math.exp(-KNOCKBACK_DRAG * dt); const integral = (1 - decay) / KNOCKBACK_DRAG;
+      const horizontal = entity.knockbackX || 0; const depth = entity.knockbackZ || 0;
+      entity.knockbackX = Math.abs(horizontal * decay) < .01 ? 0 : horizontal * decay;
+      entity.knockbackZ = Math.abs(depth * decay) < .01 ? 0 : depth * decay;
+      return { x: horizontal * integral, z: depth * integral };
+    }
+    setContactPosition(entity, horizontal, altitude, depth) {
+      const pose = aircraftPose(this.segments, entity); const movement = Math.hypot(horizontal - pose.x, depth - pose.z);
+      const projected = projectFlight(this.segments, entity.distance, horizontal, depth, movement + 1);
+      const candidate = { distance: projected.distance, x: projected.x, altitude: clamp(altitude, MIN_ALTITUDE, MAX_ALTITUDE), worldX: horizontal, worldZ: depth, poseDistance: projected.distance, poseX: projected.x };
+      if (this.nearbyBuildings(candidate).some(building => this.buildingHit(building, entity, candidate) !== null)) return false;
+      Object.assign(entity, candidate); return true;
+    }
+    resolveAircraftContacts(starts, dt) {
+      if (dt <= 0) return;
+      const actors = [this, ...this.riders, this.police].filter(actor => {
+        const before = starts.get(actor);
+        return before && !actor.finished && !(actor === this ? actor.respawnTimer > 0 || before.respawnTimer > 0 : actor.down > 0 || before.down > 0);
+      });
+      const motions = new Map(actors.map(actor => {
+        const before = starts.get(actor); const first = aircraftPose(this.segments, before); const last = aircraftPose(this.segments, actor);
+        const start = [first.x, before.altitude, first.z]; const end = [last.x, actor.altitude, last.z];
+        return [actor, { start, end, velocity: end.map((value, axis) => (value - start[axis]) / dt) }];
+      }));
+      for (let firstIndex = 0; firstIndex < actors.length; firstIndex++) for (let secondIndex = firstIndex + 1; secondIndex < actors.length; secondIndex++) {
+        const first = actors[firstIndex]; const second = actors[secondIndex]; const firstMotion = motions.get(first); const secondMotion = motions.get(second);
+        if ((first === this ? this.respawnTimer : first.down) > 0 || (second === this ? this.respawnTimer : second.down) > 0) continue;
+        if ([0, 1, 2].some(axis => Math.min(firstMotion.start[axis], firstMotion.end[axis]) > Math.max(secondMotion.start[axis], secondMotion.end[axis]) + 2.7 || Math.min(secondMotion.start[axis], secondMotion.end[axis]) > Math.max(firstMotion.start[axis], firstMotion.end[axis]) + 2.7)) continue;
+        const heading = routePose(this.segments, first.distance).heading; const cosine = Math.cos(heading); const sine = Math.sin(heading);
+        const local = vector => [vector[0] * cosine + vector[2] * sine, vector[1], vector[0] * sine - vector[2] * cosine];
+        const axes = [1.6, 1.8, 2.7]; const origin = local(firstMotion.start.map((value, axis) => value - secondMotion.start[axis])).map((value, axis) => value / axes[axis]);
+        const relative = firstMotion.velocity.map((value, axis) => value - secondMotion.velocity[axis]);
+        const delta = local(relative.map(value => value * dt)).map((value, axis) => value / axes[axis]);
+        const squared = origin.reduce((sum, value) => sum + value * value, 0); const travel = delta.reduce((sum, value) => sum + value * value, 0); const approach = origin.reduce((sum, value, axis) => sum + value * delta[axis], 0);
+        let fraction = 0;
+        if (squared > 1) {
+          const discriminant = approach * approach - travel * (squared - 1);
+          if (travel < 1e-12 || discriminant < 0) continue;
+          fraction = (-approach - Math.sqrt(discriminant)) / travel; if (fraction < 0 || fraction > 1) continue;
+        }
+        const contact = origin.map((value, axis) => value + delta[axis] * fraction);
+        let normal = contact.map((value, axis) => value / axes[axis]); let magnitude = Math.hypot(...normal);
+        if (magnitude < 1e-8) { normal = [1, 0, 0]; magnitude = 1; }
+        normal = normal.map(value => value / magnitude);
+        const worldNormal = [normal[0] * cosine + normal[2] * sine, normal[1], normal[0] * sine - normal[2] * cosine];
+        const radius = 1 / Math.hypot(...normal.map((value, axis) => value / axes[axis]));
+        const separation = Math.max(.005, (1 - Math.sqrt(squared)) * radius * .5 + .005);
+        const safe = Math.max(0, fraction - .001);
+        for (const [actor, motion, direction] of [[first, firstMotion, 1], [second, secondMotion, -1]]) {
+          const point = motion.start.map((value, axis) => lerp(value, motion.end[axis], safe) + worldNormal[axis] * separation * direction);
+          if (!this.setContactPosition(actor, ...point)) this.setContactPosition(actor, ...motion.start);
+          actor.speed *= .35; actor.lateralSpeed = (actor.lateralSpeed || 0) * .35; actor.verticalSpeed = (actor.verticalSpeed || 0) * .35;
+          actor.knockbackX = (actor.knockbackX || 0) * .35; actor.knockbackZ = (actor.knockbackZ || 0) * .35;
+          if (actor !== this) { actor.nextPlan = 0; actor.plan = null; }
+        }
+        const key = (first === this ? 'player' : first.id) + ':' + (second === this ? 'player' : second.id); const previous = this.aircraftContacts.get(key);
+        const fresh = previous === undefined || this.time - previous > .15; this.aircraftContacts.set(key, this.time);
+        if (fresh && Math.hypot(...relative) > IMPACT_SPEED + 1e-8) {
+          this.collisionDamage(first, IMPACT_DAMAGE, '空中高速碰撞', second === this);
+          this.collisionDamage(second, IMPACT_DAMAGE, '空中高速碰撞', first === this);
+        }
+      }
+      for (const [key, lastContact] of this.aircraftContacts) if (this.time - lastContact > .15) this.aircraftContacts.delete(key);
+    }
+    buildingFrame(building) {
+      if (!this.buildingFrames.has(building)) this.buildingFrames.set(building, { ...routePose(this.segments, building.distance, building.x), radius: Math.hypot(building.width / 2, building.depth / 2) + AIRCRAFT_RADIUS });
+      return this.buildingFrames.get(building);
+    }
+    nearbyBuildings(entity, reach = 0) {
+      const pose = aircraftPose(this.segments, entity);
+      if (this.indexedBuildings !== this.buildings || this.indexedCount !== this.buildings.length) {
+        this.buildingIndex = new Map(); this.indexedBuildings = this.buildings; this.indexedCount = this.buildings.length;
+        for (const building of this.buildings) {
+          const frame = this.buildingFrame(building);
+          for (let horizontal = Math.floor((frame.x - frame.radius) / 128); horizontal <= Math.floor((frame.x + frame.radius) / 128); horizontal++) for (let depth = Math.floor((frame.z - frame.radius) / 128); depth <= Math.floor((frame.z + frame.radius) / 128); depth++) {
+            const key = horizontal + ':' + depth; if (!this.buildingIndex.has(key)) this.buildingIndex.set(key, []); this.buildingIndex.get(key).push(building);
+          }
+        }
+      }
+      const candidates = new Set();
+      for (let horizontal = Math.floor((pose.x - reach) / 128); horizontal <= Math.floor((pose.x + reach) / 128); horizontal++) for (let depth = Math.floor((pose.z - reach) / 128); depth <= Math.floor((pose.z + reach) / 128); depth++) for (const building of this.buildingIndex.get(horizontal + ':' + depth) || []) candidates.add(building);
+      return [...candidates].filter(building => {
+        const center = this.buildingFrame(building); const horizontal = pose.x - center.x; const depth = pose.z - center.z;
+        const radius = center.radius + reach;
+        return Math.abs(horizontal) < radius && Math.abs(depth) < radius && horizontal * horizontal + depth * depth < radius * radius;
+      });
+    }
+    updateTraffic(dt) {
+      for (const vehicle of this.traffic) {
+        vehicle.previous = { distance: vehicle.distance, x: vehicle.x, altitude: vehicle.altitude };
+        vehicle.distance -= vehicle.speed * dt;
+        const sway = trafficSway(vehicle.type);
+        vehicle.x = vehicle.baseX + Math.sin(this.time * .55 + vehicle.phase) * sway / AIRSPACE_HALF_WIDTH;
+        vehicle.altitude = vehicle.baseAltitude + Math.sin(this.time * .8 + vehicle.phase) * (vehicle.type === 'basketball' ? 7 : 3);
+        vehicle.cooldown = Math.max(0, vehicle.cooldown - dt);
+      }
+    }
+    predictTraffic(vehicle, seconds) {
+      const sway = trafficSway(vehicle.type);
+      return { ...vehicle, distance: vehicle.distance - vehicle.speed * seconds, x: vehicle.baseX + Math.sin((this.time + seconds) * .55 + vehicle.phase) * sway / AIRSPACE_HALF_WIDTH, altitude: vehicle.baseAltitude + Math.sin((this.time + seconds) * .8 + vehicle.phase) * (vehicle.type === 'basketball' ? 7 : 3) };
+    }
+    nearbyTraffic(entity, dt = 0) { return this.traffic.filter(vehicle => Math.abs(loopDelta(vehicle.distance - entity.distance, this.length)) < 180 + (vehicle.speed + entity.speed) * dt); }
+    collectPickups(previous) {
+      if (this.respawnTimer > 0) return;
+      for (const pickup of this.pickups) {
+        if (pickup.cooldown > 0) continue;
+        const field = pickup.type === 'health' ? 'health' : 'nitro'; const maximum = pickup.type === 'health' ? this.maxHealth : this.maxNitro;
+        if (this[field] >= maximum || !pickupHit(this.segments, pickup, previous, this)) continue;
+        const gained = Math.min(pickup.type === 'health' ? 25 : 35, maximum - this[field]); this[field] += gained; pickup.cooldown = 25;
+        this.emit('pickup', pickup.type === 'health' ? '医疗补给 +' + gained + ' 生命' : '冲刺补给 +' + Math.round(gained) + ' 冲刺值');
+      }
+    }
+    buildingHit(building, previous, current, radius = AIRCRAFT_RADIUS, previousPose = null, currentPose = null) { return obstacleHit(building, previous, current, radius, this.segments, this.buildingFrame(building), previousPose, currentPose); }
+    elbowReach(source, target, side) {
+      if (source.respawnTimer > 0 || target.respawnTimer > 0) return false;
+      const origin = aircraftPose(this.segments, source); const destination = aircraftPose(this.segments, target);
+      const horizontal = destination.x - origin.x; const depth = destination.z - origin.z;
+      const gap = (horizontal * Math.cos(origin.heading) + depth * Math.sin(origin.heading)) * side;
+      return gap > 1.6 && gap < 3.2 && Math.abs(horizontal * origin.forwardX + depth * origin.forwardZ) < 2.8 && Math.abs(target.altitude - source.altitude) < 1.8 && !this.nearbyBuildings(source, 12).some(building => this.buildingHit(building, source, target, .15) !== null);
+    }
+    attack(side) {
+      if (this.state !== 'running' || this.cooldown > 0 || this.crashTimer > 0 || this.respawnTimer > 0) return false;
+      this.attackSide = side; this.attackAnimation = ELBOW_DURATION; this.cooldown = .7; this.attackStartedAt = this.totalTime; this.attackHitPending = true;
       this.emit('swing', '');
-      const candidates = [...this.riders, this.police].filter(rider => rider.down <= 0 && !rider.finished && Math.abs(rider.distance - this.distance) < 17 && (rider.x - this.x) * side > .03 && Math.abs(rider.x - this.x) < .66);
+      return true;
+    }
+    resolveElbow() {
+      this.attackHitPending = false;
+      if (this.crashTimer > 0 || this.state !== 'running') return;
+      const candidates = [...this.riders, this.police].filter(aircraft => aircraft.down <= 0 && !aircraft.finished && this.elbowReach(this, aircraft, this.attackSide));
       candidates.sort((first, second) => Math.abs(first.distance - this.distance) - Math.abs(second.distance - this.distance));
       const target = candidates[0];
       if (target) {
-        target.health -= kind === 'kick' ? 49 : 30;
-        target.x = clamp(target.x + side * (kind === 'kick' ? .25 : .13), -1.8, 1.8);
-        target.speed *= .88;
-        this.hits++;
-        this.emit('hit', (kind === 'kick' ? '重踢命中 ' : '拳击命中 ') + target.name);
-        if (target.health <= 0) {
-          target.down = target.police ? 7 : 5;
-          target.speed = 0;
-          this.knockouts++;
-          this.emit('knockout', '击倒 ' + target.name + '  +$100');
-        }
+        target.health = Math.max(0, target.health - ATTACK_DAMAGE); this.hits++;
+        this.applyKnockback(this, target, this.attackSide);
+        this.emit('hit', '肘击命中 ' + target.name);
+        if (target.health <= 0) { target.down = RESPAWN_SECONDS; target.speed = 0; target.attack = 0; target.attackHitPending = false; this.knockouts++; this.emit('knockout', '击落 ' + target.name + '  +$100'); }
       }
-      return true;
     }
     damage(amount, reason, crash) {
-      if (this.invulnerable > 0 || this.state !== 'running') return;
-      this.health = Math.max(0, this.health - amount * this.rules.damage);
-      this.invulnerable = crash ? 2.5 : .65;
-      this.speed *= crash ? .2 : .8;
-      if (crash) { this.crashTimer = 1.55; this.crashes++; }
-      this.emit(crash ? 'crash' : 'hurt', reason);
-      if (this.health <= 0) this.finish('wrecked');
+      if (this.state !== 'running' || this.respawnTimer > 0) return false;
+      if (crash) { this.wreck(reason); return true; }
+      if (this.invulnerable > 0) return false;
+      this.health = Math.max(0, this.health - amount);
+      this.invulnerable = .65; this.speed *= .86;
+      if (this.health <= 0) this.wreck(reason);
+      else this.emit('hurt', reason);
+      return true;
+    }
+    planAircraft(aircraft, others) {
+      const difference = loopDelta(aircraft.distance - this.distance, this.length);
+      const cruise = aircraft.police ? (this.time < 14 ? 0 : this.maxSpeed * 1.04) : aircraft.targetSpeed;
+      let desiredX = (aircraft.id % 3 - 1) * 16 / AIRSPACE_HALF_WIDTH; let desiredAltitude = 58 + aircraft.id % 3 * 6;
+      let speed = cruise; let mode = 'race';
+      if (aircraft.police && difference < -35 && this.time > 14) { speed = this.maxSpeed * 1.15; mode = 'pursue'; }
+      if (aircraft.finished) { desiredAltitude = 230; speed = cruise * .8; mode = 'exit'; }
+      if (!aircraft.finished && this.respawnTimer <= 0 && difference > -22 && difference < 9 && (this.speed > 15 || aircraft.police && this.time > 14) && Math.abs(this.x) < 1.2 && (aircraft.cooldown < 1.2 || aircraft.attack > 0)) {
+        const side = aircraft.x > this.x ? 1 : aircraft.x < this.x ? -1 : aircraft.id % 2 ? 1 : -1;
+        desiredX = clamp(this.x + (this.lateralSpeed || 0) * .25 / AIRSPACE_HALF_WIDTH + side * 2.88 / AIRSPACE_HALF_WIDTH, -1.2, 1.2);
+        desiredAltitude = clamp(this.altitude + this.verticalSpeed * .15, MIN_ALTITUDE + 5, MAX_ALTITUDE - 5);
+        speed = clamp(this.speed - difference * .9, aircraft.police ? 0 : cruise * .75, cruise * 1.12); mode = 'attack';
+      }
+      if (aircraft.evadeUntil > this.time) { desiredAltitude = aircraft.evadeAltitude; desiredX = aircraft.evadeX; mode = 'evade'; }
+      const neighbors = others.filter(other => other !== aircraft && !(other.down > 0) && !other.finished && Math.abs(loopDelta(other.distance - aircraft.distance, this.length)) < 35);
+      const leader = neighbors.find(other => {
+        const gap = loopDelta(other.distance - aircraft.distance, this.length);
+        return gap > 1 && gap < 20 && Math.abs(other.x - aircraft.x) * AIRSPACE_HALF_WIDTH < 7 && Math.abs(other.altitude - aircraft.altitude) < 4;
+      });
+      if (leader && mode === 'race') {
+        desiredX = clamp(leader.x + (aircraft.id % 2 ? 16 : -16) / AIRSPACE_HALF_WIDTH, -.8, .8);
+        speed = Math.min(speed, leader.speed + Math.max(0, loopDelta(leader.distance - aircraft.distance, this.length) - 9) * 1.2); mode = 'overtake';
+      }
+      for (let ahead = 0; ahead <= Math.max(90, aircraft.speed * 2); ahead += 15) {
+        const bend = Math.abs(routePose(this.segments, aircraft.distance + ahead).curve);
+        if (bend > .004) speed = Math.min(speed, Math.sqrt(10 / bend + 48 * Math.max(0, ahead - 18)));
+      }
+      const horizon = clamp(aircraft.speed * 2.5 + 35, 75, 210);
+      const nearby = this.nearbyBuildings(aircraft, horizon + 12).filter(building => building.zone !== 'boundary');
+      const safetyRadii = new Map(nearby.map(building => [building, this.buildingHit(building, aircraft, aircraft, AIRCRAFT_RADIUS + 1) !== null ? AIRCRAFT_RADIUS : AIRCRAFT_RADIUS + 1]));
+      const laneOptions = [desiredX, aircraft.x, -92 / AIRSPACE_HALF_WIDTH, -42 / AIRSPACE_HALF_WIDTH, 0, 42 / AIRSPACE_HALF_WIDTH, 92 / AIRSPACE_HALF_WIDTH];
+      const heights = [desiredAltitude, aircraft.altitude];
+      const opposing = this.traffic.filter(vehicle => { const gap = loopDelta(vehicle.distance - aircraft.distance, this.length); return gap > -50 && gap < horizon + vehicle.speed * 2; }).sort((first, second) => loopDelta(first.distance - aircraft.distance, this.length) / (aircraft.speed + first.speed + 1) - loopDelta(second.distance - aircraft.distance, this.length) / (aircraft.speed + second.speed + 1)).slice(0, 3);
+      for (const vehicle of opposing) {
+        laneOptions.push(vehicle.x - (vehicle.width / 2 + 12) / AIRSPACE_HALF_WIDTH, vehicle.x + (vehicle.width / 2 + 12) / AIRSPACE_HALF_WIDTH);
+        heights.push(clamp(vehicle.altitude + vehicle.height / 2 + 15, MIN_ALTITUDE + 5, MAX_ALTITUDE - 5));
+      }
+      for (const building of nearby) {
+        if (Math.abs(building.x - desiredX) * AIRSPACE_HALF_WIDTH > building.width / 2 + 8) continue;
+        const clearance = (building.width / 2 + AIRCRAFT_RADIUS + 3) / AIRSPACE_HALF_WIDTH;
+        laneOptions.push(building.x - clearance, building.x + clearance);
+        heights.push(clamp(building.height + 10, MIN_ALTITUDE + 5, MAX_ALTITUDE - 5));
+        if (building.bottom > 20) heights.push(building.bottom - 10);
+      }
+      const lanes = [...new Set(laneOptions.map((value, index) => index < 2 ? clamp(value, -110 / AIRSPACE_HALF_WIDTH, 110 / AIRSPACE_HALF_WIDTH) : Math.round(clamp(value, -110 / AIRSPACE_HALF_WIDTH, 110 / AIRSPACE_HALF_WIDTH) * AIRSPACE_HALF_WIDTH / 4) * 4 / AIRSPACE_HALF_WIDTH))].sort((first, second) => Math.abs(first - desiredX) - Math.abs(second - desiredX)).slice(0, 11);
+      const levels = [...new Set(heights.map(height => Math.round(height / 2) * 2))].sort((first, second) => Math.abs(first - desiredAltitude) - Math.abs(second - desiredAltitude)).slice(0, 4);
+      let best = null;
+      for (const horizontal of lanes) for (const altitude of levels) {
+        let score = Math.abs(horizontal - desiredX) * 32 + Math.abs(altitude - desiredAltitude) * .55 + Math.abs(horizontal - aircraft.x) * 6 + Math.abs(altitude - aircraft.altitude) * .14;
+        if (aircraft.plan) score += Math.abs(horizontal - aircraft.plan.x) * 3 + Math.abs(altitude - aircraft.plan.altitude) * .08;
+        let previous = aircraft; let previousPose = routePose(this.segments, aircraft.distance, aircraft.x); let hitDistance = horizon; let blocked = false;
+        const samples = Math.ceil(horizon / 28);
+        for (let sample = 1; sample <= samples; sample++) {
+          const distance = horizon * sample / samples; const seconds = distance / Math.max(20, aircraft.speed);
+          const candidate = { distance: aircraft.distance + distance, x: predictedAxis(aircraft.x * AIRSPACE_HALF_WIDTH, aircraft.lateralSpeed || 0, horizontal * AIRSPACE_HALF_WIDTH, 8, 24, 3, seconds) / AIRSPACE_HALF_WIDTH, altitude: predictedAxis(aircraft.altitude, aircraft.verticalSpeed || 0, altitude, 15, 26, 2.5, seconds) };
+          const candidatePose = routePose(this.segments, candidate.distance, candidate.x);
+          for (const building of nearby) {
+            const hit = this.buildingHit(building, previous, candidate, safetyRadii.get(building), previousPose, candidatePose);
+            if (hit !== null) {
+              blocked = true; hitDistance = Math.min(hitDistance, distance - horizon / samples + hit * horizon / samples);
+              const destination = { distance: building.distance, x: horizontal, altitude };
+              if (this.buildingHit(building, destination, destination, AIRCRAFT_RADIUS + 1) !== null) score += 1500;
+            }
+          }
+          for (const vehicle of opposing) {
+            const beforeSeconds = (distance - horizon / samples) / Math.max(20, aircraft.speed);
+            const beforeVehicle = this.predictTraffic(vehicle, beforeSeconds);
+            const afterVehicle = this.predictTraffic(vehicle, seconds);
+            if (movingHit(this.segments, vehicle, previous, candidate, beforeVehicle, afterVehicle)) { blocked = true; hitDistance = Math.min(hitDistance, distance - horizon / samples); score += 1200; }
+          }
+          previous = candidate; previousPose = candidatePose;
+          if (blocked) break;
+        }
+        if (blocked) score += 10000 + (horizon - hitDistance) * 15;
+        for (const other of neighbors) {
+          const gap = Math.abs(loopDelta(other.distance + other.speed * .7 - aircraft.distance - aircraft.speed * .7, this.length));
+          const lateral = Math.abs(horizontal - other.x) * AIRSPACE_HALF_WIDTH;
+          if (gap < 9 && Math.abs(altitude - other.altitude) < 4 && lateral < (mode === 'attack' && other === this ? 1.9 : 4.4)) score += 220 + (4.4 - lateral) * 30;
+          for (const seconds of [.25, .6, 1.2]) {
+            const predictedX = aircraft.x + clamp(horizontal - aircraft.x, -8 * seconds / AIRSPACE_HALF_WIDTH, 8 * seconds / AIRSPACE_HALF_WIDTH);
+            const predictedAltitude = aircraft.altitude + clamp(altitude - aircraft.altitude, -13 * seconds, 13 * seconds);
+            if (Math.abs(loopDelta(other.distance + other.speed * seconds - aircraft.distance - aircraft.speed * seconds, this.length)) < 6 && Math.abs(predictedAltitude - other.altitude) < 3 && Math.abs(predictedX - other.x) * AIRSPACE_HALF_WIDTH < 2.4) score += 3000;
+          }
+        }
+        if (!best || score < best.score) best = { x: horizontal, altitude, speed: blocked ? Math.min(speed, Math.sqrt(Math.max(0, hitDistance - 14) * 48)) : speed, mode: blocked || Math.abs(horizontal - desiredX) > .1 || Math.abs(altitude - desiredAltitude) > 3 ? 'avoid' : mode, score };
+      }
+      aircraft.plan = best; aircraft.nextPlan = this.time + .22 + aircraft.id % 3 * .025;
+    }
+    moveAircraft(aircraft, dt, others) {
+      if (this.attackAnimation > 0 && aircraft.noticedAttack !== this.attackStartedAt && Math.abs(loopDelta(aircraft.distance - this.distance, this.length)) < 5 && (aircraft.x - this.x) * this.attackSide > 0 && Math.abs(aircraft.altitude - this.altitude) < 3) {
+        aircraft.noticedAttack = this.attackStartedAt;
+        if (this.random() < .25 + this.rules.aggression * .18) aircraft.dodgeAt = this.totalTime + (.22 / this.rules.aggression) * (.45 + this.random() * .5);
+      }
+      if (aircraft.dodgeAt && this.totalTime >= aircraft.dodgeAt) {
+        aircraft.dodgeAt = 0; aircraft.evadeUntil = this.time + .9; aircraft.evadeAltitude = clamp(aircraft.altitude + (aircraft.altitude < 220 ? 9 : -9), MIN_ALTITUDE + 5, MAX_ALTITUDE - 5);
+        aircraft.evadeX = clamp(aircraft.x + (aircraft.x >= this.x ? 11 : -11) / AIRSPACE_HALF_WIDTH, -110 / AIRSPACE_HALF_WIDTH, 110 / AIRSPACE_HALF_WIDTH); aircraft.nextPlan = 0;
+      }
+      if (!aircraft.plan || this.time >= aircraft.nextPlan) this.planAircraft(aircraft, others);
+      let plan = aircraft.plan;
+      aircraft.stallTime = plan.mode === 'avoid' && aircraft.speed < 3 ? (aircraft.stallTime || 0) + dt : 0;
+      if (aircraft.stallTime > 1.2 && !(aircraft.recoverUntil > aircraft.distance)) {
+        aircraft.recoverUntil = aircraft.distance + 60; aircraft.recoverX = aircraft.x; aircraft.recoverAltitude = Math.min(MAX_ALTITUDE - 1, aircraft.altitude + 14);
+        const blocker = this.buildings.filter(building => {
+          const gap = loopDelta(building.distance - aircraft.distance, this.length);
+          return gap > -building.depth / 2 - 10 && gap < 110 && Math.abs(building.x - aircraft.x) * AIRSPACE_HALF_WIDTH < building.width / 2 + 8;
+        }).sort((first, second) => loopDelta(first.distance - aircraft.distance, this.length) - loopDelta(second.distance - aircraft.distance, this.length))[0];
+        if (blocker) {
+          aircraft.recoverAltitude = blocker.type === 'bridge' && aircraft.altitude < blocker.bottom - AIRCRAFT_RADIUS ? blocker.bottom - 10 : Math.min(MAX_ALTITUDE - 1, blocker.height + 12);
+          aircraft.recoverUntil = aircraft.distance + Math.max(30, loopDelta(blocker.distance - aircraft.distance, this.length) + blocker.depth / 2 + 20);
+          if (blocker.height + AIRCRAFT_RADIUS >= MAX_ALTITUDE) {
+            aircraft.recoverAltitude = aircraft.altitude;
+            const clearance = (blocker.width / 2 + AIRCRAFT_RADIUS + 10) / AIRSPACE_HALF_WIDTH;
+            const lanes = [blocker.x - clearance, blocker.x + clearance, 0, -.75, .75].filter(lane => Math.abs(lane) < .9).sort((first, second) => Math.abs(first - aircraft.x) - Math.abs(second - aircraft.x));
+            aircraft.recoverX = lanes.find(lane => {
+              const candidate = { distance: blocker.distance, x: lane, altitude: aircraft.altitude };
+              return !this.nearbyBuildings(candidate).some(building => this.buildingHit(building, candidate, candidate, AIRCRAFT_RADIUS + 2) !== null);
+            }) ?? 0;
+          }
+        }
+      }
+      if (aircraft.recoverUntil > aircraft.distance) {
+        const ready = Math.abs(aircraft.altitude - aircraft.recoverAltitude) < 1 && Math.abs(aircraft.x - aircraft.recoverX) * AIRSPACE_HALF_WIDTH < 1.5;
+        plan = { x: aircraft.recoverX, altitude: aircraft.recoverAltitude, speed: ready ? (aircraft.police ? this.maxSpeed : aircraft.targetSpeed) * .85 : 0, mode: 'recover' }; aircraft.plan = plan;
+      }
+      const previous = { ...aircraft }; const previousPose = aircraftPose(this.segments, previous);
+      const horizontalSpeed = clamp((plan.x - aircraft.x) * AIRSPACE_HALF_WIDTH * 3, -8, 8);
+      const verticalSpeed = clamp((plan.altitude - aircraft.altitude) * 2.5, -15, 15);
+      aircraft.lateralSpeed = (aircraft.lateralSpeed || 0) + clamp(horizontalSpeed - (aircraft.lateralSpeed || 0), -24 * dt, 24 * dt);
+      aircraft.verticalSpeed = (aircraft.verticalSpeed || 0) + clamp(verticalSpeed - (aircraft.verticalSpeed || 0), -26 * dt, 26 * dt);
+      aircraft.speed += clamp(plan.speed - aircraft.speed, -32 * dt, 14 * dt);
+      aircraft.x = clamp(aircraft.x + aircraft.lateralSpeed * dt / AIRSPACE_HALF_WIDTH, -1.5, 1.5);
+      aircraft.altitude = clamp(aircraft.altitude + aircraft.verticalSpeed * dt, MIN_ALTITUDE, MAX_ALTITUDE);
+      aircraft.distance += aircraft.speed * dt; aircraft.lean = lerp(aircraft.lean || 0, aircraft.lateralSpeed / 8, 1 - Math.exp(-dt * 7));
+      const drift = this.advanceKnockback(aircraft, dt);
+      if (drift.x || drift.z) {
+        const pose = routePose(this.segments, aircraft.distance, aircraft.x); const horizontal = pose.x + drift.x; const depth = pose.z + drift.z;
+        const projected = projectFlight(this.segments, aircraft.distance, horizontal, depth, Math.hypot(drift.x, drift.z) + 1);
+        aircraft.distance = projected.distance; aircraft.x = projected.x; aircraft.worldX = horizontal; aircraft.worldZ = depth; aircraft.poseDistance = aircraft.distance; aircraft.poseX = aircraft.x;
+      }
+      let fraction = 1; let blocked = null;
+      const nearby = this.nearbyBuildings(aircraft, 8);
+      for (const building of nearby) {
+        const hit = this.buildingHit(building, previous, aircraft);
+        if (hit !== null && hit <= fraction) { fraction = hit; blocked = building; }
+      }
+      if (blocked) {
+        const requestedPose = aircraftPose(this.segments, aircraft); const impactSpeed = dt > 0 ? Math.hypot(requestedPose.x - previousPose.x, aircraft.altitude - previous.altitude, requestedPose.z - previousPose.z) / dt : 0;
+        const requested = { x: aircraft.x, altitude: aircraft.altitude };
+        const safe = Math.max(0, fraction - .002);
+        aircraft.distance = lerp(previous.distance, aircraft.distance, safe); aircraft.x = lerp(previous.x, aircraft.x, safe); aircraft.altitude = lerp(previous.altitude, aircraft.altitude, safe);
+        aircraft.worldX = lerp(previousPose.x, requestedPose.x, safe); aircraft.worldZ = lerp(previousPose.z, requestedPose.z, safe); aircraft.poseDistance = aircraft.distance; aircraft.poseX = aircraft.x;
+        const clear = candidate => !nearby.some(building => this.buildingHit(building, aircraft, candidate) !== null);
+        const vertical = { distance: aircraft.distance, x: aircraft.x, altitude: requested.altitude };
+        if (clear(vertical)) aircraft.altitude = vertical.altitude; else aircraft.verticalSpeed = 0;
+        const sideways = { distance: aircraft.distance, x: requested.x, altitude: aircraft.altitude };
+        if (clear(sideways)) aircraft.x = sideways.x; else aircraft.lateralSpeed = 0;
+        aircraft.speed = 0; aircraft.nextPlan = 0; aircraft.avoidCount = (aircraft.avoidCount || 0) + 1;
+        this.buildingCollision(aircraft, blocked, impactSpeed);
+      }
     }
     finish(reason) {
       if (this.result) return;
-      this.state = 'finished';
-      this.boosting = false;
-      this.position = 1 + this.riders.filter(rider => rider.finished || rider.distance > this.distance).length;
+      this.state = 'finished'; this.boosting = false;
+      this.position = 1 + this.riders.filter(aircraft => aircraft.finished || aircraft.distance > this.distance).length;
       const completed = reason === 'finished';
       const base = completed ? [1800, 1200, 900, 650, 450, 350, 250, 200][this.position - 1] : 100;
       const reward = Math.round((base + this.knockouts * 100 + this.hits * 15) * this.rules.reward);
       this.result = { reason, completed, position: this.position, time: this.time, reward, knockouts: this.knockouts, hits: this.hits, crashes: this.crashes, track: this.theme.id, difficulty: this.difficulty, qualified: completed && this.position <= 3 };
-      this.emit('finish', completed ? '冲线！' : reason === 'busted' ? '被捕' : '车辆损毁');
+      this.emit('finish', completed ? '抵达终点！' : reason === 'busted' ? '被空警拦截' : '机体损毁');
     }
     step(delta, input = {}) {
       const dt = clamp(delta, 0, .05);
       if (this.state === 'paused' || this.state === 'finished') return;
       this.totalTime += dt;
-      if (this.state === 'countdown') {
-        this.countdown -= dt;
-        if (this.countdown <= 0) { this.state = 'running'; this.emit('go', 'GO!'); }
-        return;
-      }
+      if (this.state === 'countdown') { this.countdown -= dt; if (this.countdown <= 0) { this.state = 'running'; this.emit('go', '起飞！'); } return; }
       this.time += dt;
+      this.updateTraffic(dt);
+      const contactStarts = new Map([this, ...this.riders, this.police].map(actor => [actor, { ...actor }]));
+      for (const actor of contactStarts.keys()) this.updateWallContacts(actor);
+      for (const pickup of this.pickups) pickup.cooldown = Math.max(0, pickup.cooldown - dt);
       for (const timer of ['cooldown', 'attackAnimation', 'crashTimer', 'invulnerable']) this[timer] = Math.max(0, this[timer] - dt);
-      if (input.punchLeft) this.attack(-1, 'punch');
-      else if (input.punchRight) this.attack(1, 'punch');
-      else if (input.kickLeft) this.attack(-1, 'kick');
-      else if (input.kickRight) this.attack(1, 'kick');
-      this.boosting = !!input.boost && this.nitro > .5 && this.speed > 15 && this.crashTimer <= 0 && !!input.accelerate;
-      const topSpeed = this.maxSpeed * (this.boosting ? 1.27 : 1);
-      if (this.crashTimer > 0) this.speed = Math.max(0, this.speed - 12 * dt);
-      else if (input.brake) this.speed = Math.max(0, this.speed - 48 * dt);
-      else if (input.accelerate) this.speed = Math.min(topSpeed, this.speed + (this.boosting ? 29 : 16) * (1 + this.upgrades.engine * .08) * dt);
-      else this.speed = Math.max(0, this.speed - 9 * dt);
-      if (this.speed > topSpeed) this.speed = Math.max(topSpeed, this.speed - 28 * dt);
-      this.nitro = clamp(this.nitro + (this.boosting ? -21 : 6 * (1 + this.upgrades.nitro * .15)) * dt, 0, this.maxNitro);
-      const steer = clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + (input.steer || 0), -1, 1);
-      const speedRatio = this.speed / this.maxSpeed;
-      const curve = segmentAt(this.segments, this.distance * 6 + PLAYER_DEPTH).curve;
-      if (this.crashTimer <= 0) {
-        this.x += steer * (1.05 + this.upgrades.grip * .105) * Math.min(1, speedRatio * 2.5) * dt;
-        this.x -= curve * speedRatio * speedRatio * (.37 - this.upgrades.grip * .045) * dt;
+      if (this.respawnTimer > 0) {
+        this.respawnTimer = Math.max(0, this.respawnTimer - dt);
+        if (this.respawnTimer < 1e-8) this.respawn();
+      } else {
+        if (input.attackLeft) this.attack(-1); else if (input.attackRight) this.attack(1);
+        const previous = { ...this }; const previousPose = aircraftPose(this.segments, this);
+        if (!input.boost) this.boostExhausted = false;
+        else if (this.nitro <= 0) this.boostExhausted = true;
+        this.boosting = !!input.boost && !input.brake && !this.boostExhausted && this.nitro > 0 && this.crashTimer <= 0;
+        const topSpeed = this.maxSpeed * (this.boosting ? 1.4 : 1);
+        if (input.brake || this.crashTimer > 0) this.speed = Math.max(0, this.speed - 70 * dt);
+        else if (input.accelerate || this.boosting) {
+          if (this.speed < topSpeed) this.speed = Math.min(topSpeed, this.speed + (this.boosting ? 28 : 16) * (1 + this.upgrades.engine * .08) * dt);
+        }
+        else this.speed = Math.max(0, this.speed - 12 * dt);
+        if (this.speed > topSpeed) this.speed = Math.max(topSpeed, this.speed - 28 * dt);
+        this.nitro = clamp(this.nitro + (this.boosting ? -21 : 6 * (1 + this.upgrades.nitro * .15)) * dt, 0, this.maxNitro);
+        if (this.boosting && this.nitro === 0) this.boostExhausted = true;
+        const steer = clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + (input.steer || 0), -1, 1);
+        const lift = clamp((input.up ? 1 : 0) - (input.down ? 1 : 0) + (input.lift || 0), -1, 1);
+        const response = 1 - Math.exp(-dt * 9);
+        const control = this.crashTimer > 0 ? .35 : 1;
+        this.yawSpeed = lerp(this.yawSpeed, steer * 1.45 * (1 + this.upgrades.grip * .06) * control, response);
+        this.heading += this.yawSpeed * dt;
+        this.lateralSpeed = this.speed * Math.sin(this.heading - routePose(this.segments, this.distance).heading);
+        this.verticalSpeed = lerp(this.verticalSpeed, lift * 20 * (1 + this.upgrades.grip * .1) * control, response);
+        this.altitude = clamp(this.altitude + this.verticalSpeed * dt, MIN_ALTITUDE, MAX_ALTITUDE);
+        if ((this.altitude === MIN_ALTITUDE && this.verticalSpeed < 0) || (this.altitude === MAX_ALTITUDE && this.verticalSpeed > 0)) this.verticalSpeed = 0;
+        this.lean = lerp(this.lean, steer, response); this.pitch = lerp(this.pitch, lift * .06 - this.speed / this.maxSpeed * .055, response);
+        const drift = this.advanceKnockback(this, dt);
+        this.worldX = previousPose.x + Math.sin(this.heading) * this.speed * dt + drift.x; this.worldZ = previousPose.z - Math.cos(this.heading) * this.speed * dt + drift.z;
+        const projected = projectFlight(this.segments, this.distance, this.worldX, this.worldZ, this.speed * dt + Math.hypot(drift.x, drift.z));
+        this.distance = projected.distance; this.x = projected.x; this.poseDistance = this.distance; this.poseX = this.x;
+        let collision = null; let fraction = 1;
+        const movement = Math.hypot(this.speed * dt, this.lateralSpeed * dt, this.verticalSpeed * dt) + 12;
+        for (const building of this.nearbyBuildings(this, movement)) {
+          const hit = this.buildingHit(building, previous, this);
+          if (hit !== null && hit <= fraction) { collision = building; fraction = hit; }
+        }
+        if (collision) {
+          const impactSpeed = dt > 0 ? Math.hypot(this.worldX - previousPose.x, this.altitude - previous.altitude, this.worldZ - previousPose.z) / dt : 0;
+          const safe = Math.max(0, fraction - .002);
+          this.distance = lerp(previous.distance, this.distance, safe); this.x = lerp(previous.x, this.x, safe); this.altitude = lerp(previous.altitude, this.altitude, safe);
+          this.worldX = lerp(previousPose.x, this.worldX, safe); this.worldZ = lerp(previousPose.z, this.worldZ, safe); this.poseDistance = this.distance; this.poseX = this.x;
+          this.lateralSpeed = 0; this.verticalSpeed = 0; this.speed = 0;
+          this.buildingCollision(this, collision, impactSpeed);
+        }
+        if (projected.separation > AIRSPACE_HALF_WIDTH * 2.5 && this.respawnTimer <= 0) this.wreck('偏离赛道过远');
+        for (const vehicle of this.nearbyTraffic(this, dt)) if (movingHit(this.segments, vehicle, previous, this, vehicle.previous || vehicle, vehicle) && this.trafficCollision(this, vehicle)) {
+          break;
+        }
+        this.collectPickups(previous);
       }
-      this.x = clamp(this.x, -2.1, 2.1);
-      this.lean = lerp(this.lean, steer, Math.min(1, dt * 8));
-      if (Math.abs(this.x) > 1.05) this.speed = Math.max(0, this.speed - (this.speed > 30 ? 28 : 5) * dt);
-      if (Math.abs(this.x) > 1.8 && this.speed > 25) this.damage(19, '撞上路边护栏', true);
-      this.distance += this.speed * dt;
-      for (const rider of [...this.riders, this.police]) {
-        rider.attack = Math.max(0, rider.attack - dt);
-        if (rider.finished) { rider.distance += rider.speed * dt; continue; }
-        if (rider.down > 0) {
-          rider.down -= dt;
-          if (rider.down <= 0) rider.health = rider.police ? 180 : 100;
+      const actors = [...this.riders, this.police];
+      const snapshots = [this, ...actors].map(actor => ({ ...actor, down: actor === this ? this.respawnTimer : actor.down, source: actor }));
+      for (const aircraft of actors) {
+        aircraft.attack = Math.max(0, aircraft.attack - dt);
+        if (aircraft.finished) { this.moveAircraft(aircraft, dt, snapshots.filter(actor => actor.source !== aircraft)); continue; }
+        if (aircraft.down > 0) {
+          aircraft.down = Math.max(0, aircraft.down - dt);
+          if (aircraft.down < 1e-8) {
+            aircraft.down = 0; aircraft.respawnGeneration = (aircraft.respawnGeneration || 0) + 1;
+            aircraft.health = MAX_HEALTH; aircraft.altitude = 135; aircraft.plan = null; aircraft.speed = 0; aircraft.lateralSpeed = 0; aircraft.verticalSpeed = 0; aircraft.recoverUntil = 0; aircraft.nextPlan = 0;
+            this.safeSpawn(aircraft);
+          }
           continue;
         }
-        const difference = rider.distance - this.distance;
-        let target = rider.police ? (this.time > 14 ? this.maxSpeed * .99 : 0) : rider.targetSpeed;
-        if (rider.police && difference < -250 && this.time > 22) target = this.maxSpeed * 1.15;
-        const obstruction = this.traffic.find(car => car.distance - rider.distance > 0 && car.distance - rider.distance < 60 && Math.abs(car.x - rider.x) < .32);
-        let desiredX = Math.sin(this.time * .18 + rider.id * 2.7) * .75;
-        if (Math.abs(difference) < 30) desiredX = this.x + (rider.x > this.x ? .39 : -.39);
-        if (obstruction) desiredX = obstruction.x > 0 ? -.3 : .45;
-        rider.x = clamp(lerp(rider.x, desiredX, dt * .8), -.95, .95);
-        rider.speed = Math.min(target, rider.speed + 13 * dt);
-        rider.distance += rider.speed * dt;
-        rider.cooldown -= dt;
-        if (Math.abs(difference) < 16 && Math.abs(rider.x - this.x) < .63 && rider.cooldown <= 0 && this.speed > 10) {
-          rider.attack = .45;
-          rider.side = this.x > rider.x ? 1 : -1;
-          rider.cooldown = (2.3 + this.random() * 2) / this.rules.aggression;
-          this.emit('warning', rider.police ? '警察逼近！保持速度' : rider.name + ' 正在攻击！');
+        const previousAircraft = { ...aircraft };
+        this.moveAircraft(aircraft, dt, snapshots.filter(actor => actor.source !== aircraft).map(actor => actor.source === this ? this : actor));
+        if (aircraft.down > 0) continue;
+        for (const vehicle of this.nearbyTraffic(aircraft, dt)) if (movingHit(this.segments, vehicle, previousAircraft, aircraft, vehicle.previous || vehicle, vehicle) && this.trafficCollision(aircraft, vehicle)) break;
+        if (aircraft.down > 0) continue;
+        aircraft.cooldown -= dt;
+        const close = Math.abs(loopDelta(aircraft.distance - this.distance, this.length)) < 3.3 && Math.abs(aircraft.x - this.x) * AIRSPACE_HALF_WIDTH > 1.6 && Math.abs(aircraft.x - this.x) * AIRSPACE_HALF_WIDTH < 3.5 && Math.abs(aircraft.altitude - this.altitude) < 2.1 && Math.abs(aircraft.speed - this.speed) < 12;
+        if (close && aircraft.cooldown <= 0 && this.respawnTimer <= 0) {
+          aircraft.attack = ELBOW_DURATION; aircraft.side = this.x > aircraft.x ? 1 : -1; aircraft.attackStartedAt = this.totalTime; aircraft.attackHitPending = true;
+          aircraft.cooldown = (2.6 + this.random() * 2) / this.rules.aggression; this.emit('warning', aircraft.name + ' 准备肘击！升降或转向躲避');
         }
-        if (rider.attack > .18 && rider.attack <= .18 + dt && Math.abs(rider.distance - this.distance) < 15 && Math.abs(rider.x - this.x) < .6 && this.crashTimer <= 0) this.damage(rider.police ? 14 : 10, rider.name + ' 击中你', false);
-        if (Math.abs(rider.distance - this.distance) < 5 && Math.abs(rider.x - this.x) < .18 && this.speed > 12) {
-          this.x += (this.x >= rider.x ? 1 : -1) * .12;
-          this.damage(6, '车身碰撞', false);
+        if (aircraft.attackHitPending && this.totalTime - aircraft.attackStartedAt >= ELBOW_HIT_TIME) {
+          aircraft.attackHitPending = false;
+          if (this.elbowReach(aircraft, this, aircraft.side) && this.damage(ATTACK_DAMAGE, aircraft.name + ' 肘击命中', false)) this.applyKnockback(aircraft, this, aircraft.side);
         }
-        if (!rider.police && rider.distance >= this.length) { rider.finished = true; rider.finishTime = this.time; }
+        if (!aircraft.police && aircraft.distance >= this.raceDistance) { aircraft.finished = true; aircraft.finishTime = this.time; aircraft.plan = null; }
       }
-      for (const car of this.traffic) {
-        const previousDifference = car.distance - (this.distance - this.speed * dt);
-        car.distance += car.speed * dt;
-        car.hitCooldown = Math.max(0, car.hitCooldown - dt);
-        const difference = car.distance - this.distance;
-        const crossed = previousDifference * difference <= 0;
-        if ((Math.abs(difference) < 7 || crossed) && Math.abs(car.x - this.x) < (car.type === 'truck' ? .31 : .27) && car.hitCooldown <= 0 && this.speed > 8) {
-          car.hitCooldown = 3;
-          this.damage(car.speed < 0 ? 35 : 25, car.speed < 0 ? '迎面碰撞！' : '撞上交通车辆', true);
-        }
+      this.resolveAircraftContacts(contactStarts, dt);
+      if (this.respawnTimer <= 0) {
+        const forwardSpeed = this.speed * Math.cos(this.heading - routePose(this.segments, this.distance).heading);
+        if (forwardSpeed < -1) {
+          if (this.wrongWayTime === 0) this.emit('warning', '逆向飞行！3 秒内掉头，否则强制坠毁');
+          this.wrongWayTime += dt;
+          if (this.wrongWayTime >= WRONG_WAY_SECONDS - 1e-8) this.wreck('逆向飞行超过 3 秒');
+        } else this.wrongWayTime = 0;
       }
-      const policeNear = Math.abs(this.police.distance - this.distance) < 22 && this.police.down <= 0;
-      this.arrest = clamp(this.arrest + (policeNear && this.speed < 15 ? dt : -dt * 2), 0, 3);
+      if (this.attackHitPending && this.totalTime - this.attackStartedAt >= ELBOW_HIT_TIME) this.resolveElbow();
+      const policeNear = this.respawnTimer <= 0 && this.invulnerable <= 0 && Math.abs(loopDelta(this.police.distance - this.distance, this.length)) < 24 && Math.abs(this.police.altitude - this.altitude) < 12 && Math.abs(this.police.x - this.x) < 2 && this.police.down <= 0;
+      this.arrest = clamp(this.arrest + (policeNear && this.speed < 12 ? dt : -dt * 2), 0, 3);
       if (this.arrest >= 3) this.finish('busted');
-      this.position = 1 + this.riders.filter(rider => rider.finished || rider.distance > this.distance).length;
-      if (this.distance >= this.length) this.finish('finished');
+      this.position = 1 + this.riders.filter(aircraft => aircraft.finished || aircraft.distance > this.distance).length;
+      this.cloudCover = cloudCover(this.segments, this.clouds, this);
+      if (this.distance >= this.raceDistance && this.respawnTimer <= 0) { this.distance = this.raceDistance; this.finish('finished'); }
     }
   }
   function applyResult(save, race) {
     if (!race.result || race.rewardClaimed) return false;
-    race.rewardClaimed = true;
-    save.cash += race.result.reward;
-    save.races++;
+    race.rewardClaimed = true; save.cash += race.result.reward; save.races++;
     if (race.result.completed && race.result.position === 1) save.wins++;
     if (race.career && race.result.qualified && save.stage === race.stage) save.stage = Math.min(6, save.stage + 1);
-    if (race.result.completed) {
-      const key = race.theme.id + ':' + race.difficulty;
-      if (!save.records[key] || race.time < save.records[key]) save.records[key] = race.time;
-    }
+    if (race.result.completed) { const key = race.theme.id + ':' + race.difficulty + ':3laps:city256'; if (!save.records[key] || race.time < save.records[key]) save.records[key] = race.time; }
     return true;
   }
-  return { Race, TRACKS, DIFFICULTIES, UPGRADES, SEGMENT, ROAD_WIDTH, PLAYER_DEPTH, clamp, lerp, randomGenerator, defaultSave, normalizeSave, upgradeCost, buyUpgrade, applyResult, makeTrack, segmentAt, heightAt };
+  return { Race, TRACKS, DIFFICULTIES, UPGRADES, SEGMENT, PLAYER_DEPTH, AIRSPACE_HALF_WIDTH, MAIN_HALF_WIDTH, RACE_LAPS, MIN_ALTITUDE, MAX_ALTITUDE, AIRCRAFT_RADIUS, PICKUP_RADIUS, IMPACT_DAMAGE, IMPACT_SPEED, WRONG_WAY_SECONDS, GROUND_ALTITUDE, RESPAWN_SECONDS, MAX_HEALTH, ATTACK_DAMAGE, ELBOW_DURATION, ELBOW_HIT_TIME, KNOCKBACK_SPEED, KNOCKBACK_DRAG, buildingImpactDamage, clamp, lerp, randomGenerator, defaultSave, normalizeSave, upgradeCost, buyUpgrade, applyResult, makeTrack, makeCity, makeTraffic, makeClouds, cloudCover, makePickups, pickupHit, movingHit, obstacleHit, segmentAt, heightAt, routePose, aircraftPose, projectFlight, loopDelta, makeCorners };
 });

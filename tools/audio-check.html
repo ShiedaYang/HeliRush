@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>RR_Kobe 音效检测</title>
+  <style>
+    body{margin:32px auto;padding:0 20px;max-width:720px;background:#0c1420;color:#e7f0fa;font:16px/1.8 system-ui,sans-serif}h1{font-size:28px}button,a{color:#a9f1b9}button{padding:12px 20px;border:1px solid #496858;border-radius:8px;background:#203a2e;font:inherit;cursor:pointer}button:disabled{opacity:.5}li{padding:10px 0;overflow-wrap:anywhere}p{color:#b1c2d3}
+  </style>
+</head>
+<body>
+  <h1>音效检测 / RR_Kobe</h1>
+  <p>四种音效均为 48 kHz、单声道、16-bit PCM WAV。点击后依次试听，并检测真实浏览器解码、播放结束事件及输出波形。本地文件与 HTTP 均可使用，无需联网。</p>
+  <button id="check">检测并试听四种音效</button>
+  <p id="status" role="status">尚未检测</p>
+  <ol id="results"></ol>
+  <a href="../index.html">返回游戏</a>
+  <script src="../assets/audio/samples.js?v=pcm48k-v1"></script>
+  <script src="../src/audio.js?v=pcm48k-v1"></script>
+  <script>
+    'use strict';
+    const audio=new RRAudio();
+    const clips={swing:'攻击',hurt:'受击',knockout:'击落敌机',crash:'自己坠毁 / 被淘汰'};
+    const status=document.getElementById('status');
+    const results=document.getElementById('results');
+    document.getElementById('check').addEventListener('click',async event=>{
+      event.target.disabled=true;results.replaceChildren();status.textContent='正在初始化音频……';
+      let analyser;
+      try{
+        await audio.start();audio.setEnabled(true);
+        if(!audio.context||audio.context.state!=='running')throw new Error('音频设备未运行，请检查浏览器播放权限。');
+        analyser=audio.context.createAnalyser();audio.master.disconnect();audio.master.connect(analyser);analyser.connect(audio.context.destination);
+        const waveform=new Float32Array(analyser.fftSize);
+        for(const [type,label] of Object.entries(clips)){
+          const row=document.createElement('li');row.textContent=label+'：正在解码';results.append(row);
+          const buffer=await audio.loadSample(type);
+          if(!buffer)throw audio.sampleErrors.get(type)||new Error(label+'解码失败');
+          status.textContent='正在试听：'+label;row.textContent=label+'：播放中，'+buffer.duration.toFixed(3)+' 秒';
+          const source=await audio.playSample(type);let peak=0;
+          if(!source)throw new Error(label+'未启动播放');
+          await new Promise((resolve,reject)=>{
+            const timer=setInterval(()=>{analyser.getFloatTimeDomainData(waveform);for(const sample of waveform)peak=Math.max(peak,Math.abs(sample));},20);
+            const timeout=setTimeout(()=>{clearInterval(timer);reject(new Error(label+'播放超时'));},buffer.duration*1000+5000);
+            source.addEventListener('ended',()=>{clearInterval(timer);clearTimeout(timeout);resolve();},{once:true});
+          });
+          if(peak<.0001)throw new Error(label+'输出没有检测到有效波形');
+          row.textContent=label+'：通过 · '+buffer.duration.toFixed(3)+' 秒 · '+buffer.numberOfChannels+' 声道 · 解码 '+buffer.sampleRate+' Hz · 输出峰值 '+peak.toFixed(4);
+        }
+        status.textContent='4 / 4 通过：真实解码、音频输出波形及播放结束事件正常。加载方式：内置离线 WAV 包；页面协议：'+location.protocol;
+      }catch(error){status.textContent='检测失败：'+error.message;}
+      finally{audio.stopSamples();if(analyser){audio.master.disconnect();analyser.disconnect();audio.master.connect(audio.context.destination);}event.target.disabled=false;}
+    });
+  </script>
+</body>
+</html>

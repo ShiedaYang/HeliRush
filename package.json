@@ -1,13 +1,14 @@
 {
   "name": "rr-kobe",
-  "version": "2.0.1",
+  "version": "3.0.0",
   "private": true,
-  "description": "Offline WebGL 3D motorcycle combat racer inspired by Road Rash",
+  "description": "Offline WebGL 3D helicopter combat and city skyline flight game",
   "scripts": {
     "start": "node tools/server.cjs",
     "test": "node --test tests/*.test.cjs",
     "check": "node --check src/core.js && node --check src/track3d.js && node --check src/motion.js && node --check src/renderer3d.js && node --check src/audio.js && node --check src/app.js",
-    "build:vendor": "esbuild tools/vendor-entry.mjs --bundle --minify --format=iife --global-name=THREE --target=es2020 --legal-comments=external --outfile=vendor/three.min.js"
+    "build:vendor": "esbuild tools/vendor-entry.mjs --bundle --minify --format=iife --global-name=THREE --target=es2020 --legal-comments=external --outfile=vendor/three.min.js",
+    "build:audio": "node tools/build-audio.cjs"
   },
   "engines": { "node": ">=18" },
   "devDependencies": { "three": "0.186.1", "esbuild": "0.28.2" }
