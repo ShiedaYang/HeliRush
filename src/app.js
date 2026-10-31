@@ -9,8 +9,7 @@
   let renderer;
   try{renderer=new RRRenderer(byId('world'));}
   catch(error){
-    byId('graphics-error').hidden=false;
-    byId('graphics-detail').textContent='3D 渲染初始化失败：'+error.message+'。请使用支持 WebGL 2 的 Edge、Chrome 或 Firefox，并启用浏览器图形加速后重试。';
+    showGraphicsError('无法启动 3D 画面。请在浏览器设置中开启图形加速，再重新加载。也可以换用支持 WebGL 2 的 Edge、Chrome 或 Firefox。');
     byId('graphics-retry').addEventListener('click',()=>location.reload());
     return;
   }
@@ -30,6 +29,10 @@
   let previousPadPause=false;
   let mapRace=null;
   let mapLayout=null;
+  let menuReturnFocus='play';
+  let starting=false;
+  const trackPreviews=new Map();
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const keys=new Set();
   const touch=new Set();
   const keyMap={KeyW:'up',ArrowUp:'up',KeyS:'down',ArrowDown:'down',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ShiftLeft:'accelerate',ShiftRight:'accelerate',ControlLeft:'brake',ControlRight:'brake',Space:'boost',KeyJ:'attackLeft',KeyK:'attackRight'};
@@ -41,44 +44,86 @@
   function formatTime(value){const minutes=Math.floor(value/60);const seconds=(value%60).toFixed(2).padStart(5,'0');return String(minutes).padStart(2,'0')+':'+seconds;}
   function toast(text){byId('toast').textContent=text;byId('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>byId('toast').classList.remove('visible'),3000);}
   function clearInput(){keys.clear();touch.clear();document.querySelectorAll('[data-control]').forEach(button=>button.classList.remove('held'));}
+  function showGraphicsError(message){
+    const dialog=byId('graphics-error');
+    dialog.hidden=false;byId('graphics-detail').textContent=message;
+    for(const child of byId('game-shell').children)child.inert=child!==dialog;
+    byId('graphics-retry').focus({preventScroll:true});
+  }
   function showScreen(name){
+    const changed=screen!==name;
+    if(screen==='menu'&&['garage','help'].includes(name))menuReturnFocus=document.activeElement.id||'play';
     screen=name;
     for(const id of ['menu','pause','result','garage','help'])byId(id).hidden=id!==name;
     const playing=['race','pause','result'].includes(name);
     document.body.classList.toggle('racing',playing);
     byId('hud').hidden=!playing;
     byId('touch-controls').hidden=name!=='race';
+    document.querySelector('.brandbar').inert=['pause','result','garage','help'].includes(name);
+    byId('world').inert=name!=='race';byId('hud').inert=name!=='race';
     clearInput();
-    const focusId={menu:'play',pause:'resume',result:'result-next',garage:'garage-close',help:'help-close',race:'world'}[name];
-    if(focusId)byId(focusId).focus({preventScroll:true});
+    const panel=byId(name)?.querySelector('.panel');
+    if(panel&&changed)panel.scrollTop=0;
+    const focusId={menu:menuReturnFocus,pause:'resume',result:'result-next',garage:'garage-title',help:'help-title',race:'world'}[name];
+    if(focusId&&(changed||name==='menu'||name==='race'))byId(focusId)?.focus({preventScroll:true});
   }
   function updatePilot(){
-    const rank=save.wins>=10?'SKY LEGEND':save.wins>=3?'ACE':save.races>=3?'PILOT':'CADET';
-    byId('pilot-stats').textContent=rank+' · '+money(save.cash)+' · '+save.wins+' WINS';
+    const rank=save.wins>=10?'传奇飞行员':save.wins>=3?'王牌飞行员':save.races>=3?'飞行员':'新飞行员';
+    byId('pilot-stats').textContent=rank+' · '+money(save.cash)+' · 获胜 '+save.wins+' 次';
     byId('sound').textContent=save.sound?'声音 开':'声音 关';
+    byId('sound').setAttribute('aria-pressed',String(save.sound));
+    byId('menu-save-status').textContent=storageAvailable?'支持离线游玩，进度保存在本浏览器。':'浏览器无法保存进度，关闭页面后将丢失本次记录。';
+  }
+  function trackPreview(track){
+    if(trackPreviews.has(track.id))return trackPreviews.get(track.id);
+    const nodes=RR.makeTrack(track);
+    const horizontal=nodes.map(node=>node.x);const vertical=nodes.map(node=>node.z);
+    const left=Math.min(...horizontal);const top=Math.min(...vertical);
+    const width=Math.max(...horizontal)-left;const height=Math.max(...vertical)-top;
+    const scale=Math.min(68/width,44/height);
+    const points=nodes.filter((node,index)=>index%3===0||index===nodes.length-1).map(node=>((node.x-left)*scale+(80-width*scale)/2).toFixed(1)+','+((node.z-top)*scale+(56-height*scale)/2).toFixed(1)).join(' ');
+    const preview='<svg class="track-shape" viewBox="0 0 80 56" aria-hidden="true"><polyline points="'+points+'" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    trackPreviews.set(track.id,preview);return preview;
   }
   function renderTracks(){
+    const career=byId('mode').value==='career';
+    const focusedId=document.activeElement.id;
     byId('track-list').replaceChildren();
-    TRACKS.forEach((track,index)=>{
+    TRACKS.forEach(track=>{
       const button=document.createElement('button');button.className='track-card'+(track.id===trackId?' active':'');button.style.setProperty('--track',track.color);button.setAttribute('aria-pressed',String(track.id===trackId));
+      button.id='track-'+track.id;button.disabled=career;
       const record=save.records[track.id+':'+byId('difficulty').value+':3laps:city256'];
-      button.innerHTML='<span class="track-number">0'+(index+1)+'</span><strong>'+track.name+'</strong><small>'+track.english+' · '+track.km.toFixed(1)+' KM × 3 圈'+(record?' · '+formatTime(record):'')+'</small><span class="arrow">↗</span>';
+      button.innerHTML=trackPreview(track)+'<span class="track-copy"><strong>'+track.name+'</strong><small>'+track.km.toFixed(1)+' 公里 × 3 圈</small>'+(record?'<small>最佳 '+formatTime(record)+'</small>':'')+'</span><svg class="track-check" viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       button.addEventListener('click',()=>{trackId=track.id;byId('mode').value='quick';demo=new Race({track:trackId,seed:24});renderTracks();});byId('track-list').append(button);
     });
-    const career=byId('mode').value==='career';
-    byId('play').innerHTML=career?(save.stage>=6?'开始新任务 <span>↗</span>':'生涯第 '+(save.stage+1)+' / 6 站 <span>↗</span>'):'开始飞行 <span>↗</span>';
+    byId('play').textContent=starting?'正在准备飞行…':career?(save.stage>=6?'重新开始生涯':'开始生涯第 '+(save.stage+1)+' 站'):'开始飞行';
+    byId('mode-description').textContent=career?'生涯共 6 站，前三名晋级。赛道按进度自动选择。':'自由选择赛道，跑完三圈结算。奖金可在机库升级。';
+    if(focusedId.startsWith('track-')&&!career)byId(focusedId)?.focus({preventScroll:true});
   }
   async function startRace(){
-    await audio.start();audio.setEnabled(save.sound);
-    const career=byId('mode').value==='career';
-    if(career&&save.stage>=6){save.stage=0;persist();}
-    if(career)trackId=TRACKS[save.stage%3].id;
-    race=new Race({track:trackId,difficulty:byId('difficulty').value,upgrades:save.upgrades,career,stage:save.stage});
-    previousMotion=RRMotion.capture(race);
-    lastTick=4;messageUntil=0;accumulator=0;
-    byId('race-message').textContent='';
-    byId('race-title').textContent=race.theme.name+(career?' · 生涯 '+(save.stage+1)+'/6':' · 快速飞行');
-    showScreen('race');updateHUD();
+    if(starting)return;
+    starting=true;
+    const startButtons=['play','restart','result-next'].map(byId);
+    for(const button of startButtons){button.disabled=true;button.setAttribute('aria-busy','true');}
+    renderTracks();
+    try{
+      await audio.start();audio.setEnabled(save.sound);
+      const career=byId('mode').value==='career';
+      if(career&&save.stage>=6){save.stage=0;persist();}
+      if(career)trackId=TRACKS[save.stage%3].id;
+      race=new Race({track:trackId,difficulty:byId('difficulty').value,upgrades:save.upgrades,career,stage:save.stage});
+      previousMotion=RRMotion.capture(race);
+      lastTick=4;messageUntil=0;accumulator=0;
+      byId('race-message').textContent='';
+      byId('race-title').textContent=race.theme.name+(career?' · 生涯 '+(save.stage+1)+'/6':' · 快速飞行');
+      showScreen('race');updateHUD();
+    }catch{
+      toast('未能开始飞行，请重新尝试。若画面没有响应，请重新加载页面。');
+    }finally{
+      starting=false;
+      for(const button of startButtons){button.disabled=false;button.removeAttribute('aria-busy');}
+      renderTracks();
+    }
   }
   function togglePause(){
     if(!race)return;
@@ -86,26 +131,35 @@
     else if(screen==='pause'){race.resume();showScreen('race');}
     audio.update(race);
   }
-  function goMenu(){race=null;audio.update(null);showScreen('menu');renderTracks();}
-  function garage(){
+  function goMenu(){race=null;audio.update(null);renderTracks();showScreen('menu');}
+  function garage(focusUpgrade){
     showScreen('garage');byId('cash').textContent=money(save.cash);byId('upgrade-list').replaceChildren();
     UPGRADES.forEach(upgrade=>{
       const level=save.upgrades[upgrade.id];const row=document.createElement('div');row.className='upgrade';
-      const description=document.createElement('div');description.innerHTML='<strong>'+upgrade.name+'</strong><span class="level-dots">'+'●'.repeat(level)+'○'.repeat(3-level)+'</span><small>'+upgrade.detail+'</small>';
-      const button=document.createElement('button');button.className=level>=3?'secondary':'primary';button.textContent=level>=3?'已满级':money(upgradeCost(save,upgrade.id))+' 升级';button.disabled=level>=3||save.cash<upgradeCost(save,upgrade.id);
-      button.addEventListener('click',()=>{if(buyUpgrade(save,upgrade.id)){persist();garage();audio.event('tick');toast(upgrade.name+' 已升级');}});
-      row.append(description,button);byId('upgrade-list').append(row);
+      const description=document.createElement('div');description.innerHTML='<strong>'+upgrade.name+'</strong><span class="upgrade-level">'+level+' / 3 级</span><small>'+upgrade.detail+'</small>';
+      const cost=upgradeCost(save,upgrade.id);
+      const action=document.createElement('div');action.className='upgrade-action';
+      const button=document.createElement('button');button.id='upgrade-'+upgrade.id;button.className=level>=3?'secondary':'primary';button.textContent=level>=3?'已满级':money(cost)+' 升级';button.disabled=level>=3||save.cash<cost;
+      button.setAttribute('aria-label',upgrade.name+'，'+(level>=3?'已满级':'升级需要 '+money(cost)));
+      button.addEventListener('click',()=>{if(buyUpgrade(save,upgrade.id)){persist();garage(upgrade.id);audio.event('tick');toast(upgrade.name+'已升至 '+save.upgrades[upgrade.id]+' 级');}});
+      action.append(button);
+      if(level<3&&save.cash<cost){const note=document.createElement('span');note.textContent='还差 '+money(cost-save.cash);action.append(note);}
+      row.append(description,action);byId('upgrade-list').append(row);
     });
     byId('save-status').textContent=(storageAvailable?'进度已保存在本浏览器':'当前浏览器禁用存储，进度仅在本次会话有效')+' · 已飞行 '+save.races+' 次 · 生涯 '+Math.min(save.stage,6)+'/6';
+    if(typeof focusUpgrade==='string'){
+      const button=byId('upgrade-'+focusUpgrade);
+      (button.disabled?byId('garage-title'):button).focus({preventScroll:true});
+    }
   }
   function finish(){
     applyResult(save,race);persist();showScreen('result');
     const result=race.result;const champion=race.career&&save.stage===6&&result.qualified;
-    byId('result-eyebrow').textContent=champion?'SKY CHAMPION':result.completed?'EXTRACTION POINT':result.reason==='busted'?'INTERCEPTED':'AIRCRAFT LOST';
-    byId('result-title').textContent=champion?'云际之王！':result.completed?(result.position===1?'王牌归来！':'第 '+result.position+' 名抵达'):result.reason==='busted'?'被空警拦截':'机体损毁';
-    byId('result-description').textContent=champion?'六站城市飞行任务全部完成。下一段传奇，由你书写。':race.career?(result.qualified?'前三名晋级！下一站已就绪。':'生涯任务需要前三名晋级。升级直升机再试一次。'):result.completed?'奖金已到账。去机库升级，准备下次起飞。':'奖金已结算。调整飞行路线，再次起飞。';
-    byId('result-stats').innerHTML='<div><small>RACE TIME</small><strong>'+formatTime(result.time)+'</strong></div><div><small>EARNED</small><strong>'+money(result.reward)+'</strong></div><div><small>KNOCKOUTS / HITS</small><strong>'+result.knockouts+' / '+result.hits+'</strong></div><div><small>POSITION</small><strong>'+result.position+' / 8</strong></div>';
-    byId('result-next').textContent=race.career&&result.qualified&&!champion?'下一站 →':champion?'开始新任务 →':'再次起飞 →';
+    byId('result-eyebrow').textContent=champion?'六站生涯已完成':race.career?(result.qualified?'已晋级下一站':'未进入前三名'):(result.completed?'三圈已完成':'本场未完赛');
+    byId('result-title').textContent=champion?'生涯通关':result.completed?'第 '+result.position+' 名完赛':result.reason==='busted'?'被空警拦截':'飞行结束';
+    byId('result-description').textContent=champion?'全部六站已完成，可以重新开始生涯。':race.career?(result.qualified?'奖金已结算，可以继续下一站。':'生涯需要前三名才能晋级。可以先去机库升级，再挑战本站。'):result.completed?'奖金已结算，可以用于机库升级。':'奖金已结算，可以重新挑战或前往机库。';
+    byId('result-stats').innerHTML='<div><small>本场用时</small><strong>'+formatTime(result.time)+'</strong></div><div><small>获得奖金</small><strong>'+money(result.reward)+'</strong></div><div><small>击落 / 命中</small><strong>'+result.knockouts+' / '+result.hits+'</strong></div><div><small>名次</small><strong>'+result.position+' / 8</strong></div>';
+    byId('result-next').textContent=race.career&&result.qualified&&!champion?'开始下一站':champion?'重新开始生涯':'再飞一场';
   }
   function readInput(){
     const input={};
@@ -158,21 +212,22 @@
     byId('position').innerHTML=race.position+'<span> / 8</span>';
     byId('race-timer').textContent=formatTime(race.time);
     const lap=Math.min(race.laps,Math.floor(race.distance/race.length)+1);
-    byId('distance').textContent='圈 '+lap+'/'+race.laps+' · '+(Math.min(race.raceDistance,race.distance)/1000).toFixed(2)+' / '+(race.raceDistance/1000).toFixed(2)+' KM';
+    byId('distance').textContent=(Math.min(race.raceDistance,race.distance)/1000).toFixed(2)+' / '+(race.raceDistance/1000).toFixed(2)+' 公里';
     byId('lap-label').textContent=lap+' / '+race.laps+' 圈';
     byId('progress-fill').style.width=clamp(race.distance/race.raceDistance*100,0,100)+'%';
     const health=Math.ceil(race.health/race.maxHealth*100);const nitro=Math.round(race.nitro/race.maxNitro*100);
-    byId('health-number').textContent=Math.ceil(race.health)+' / '+race.maxHealth;byId('health-fill').style.width=health+'%';byId('health-fill').style.background=health<30?'#ff6476':'#d9ff43';
+    byId('health-number').textContent=Math.ceil(race.health)+' / '+race.maxHealth;byId('health-fill').style.width=health+'%';byId('health-fill').style.background=health<30?'var(--danger)':'var(--acid)';
     byId('nitro-number').textContent=nitro+'%';byId('nitro-fill').style.width=nitro+'%';
     byId('speed-number').textContent=String(Math.round(race.speed*3.6)).padStart(3,'0');
     byId('gear').textContent=race.boosting?'冲刺':race.speed<1?'悬停':'巡航';
-    byId('altitude-value').innerHTML=Math.round(race.altitude)+' <span>M</span>';
-    byId('vertical-value').textContent=Math.abs(race.verticalSpeed)<.5?'高度保持':(race.verticalSpeed>0?'↑ ':'↓ ')+Math.abs(race.verticalSpeed).toFixed(1)+' M/S';
+    byId('altitude-value').innerHTML=Math.round(race.altitude)+' <span>米</span>';
+    byId('vertical-value').textContent=Math.abs(race.verticalSpeed)<.5?'高度保持':(race.verticalSpeed>0?'上升 ':'下降 ')+Math.abs(race.verticalSpeed).toFixed(1)+' 米/秒';
     byId('combat-stat').textContent='击落 '+race.knockouts+' · 命中 '+race.hits;
     const obstacle=race.buildings.find(building=>RR.loopDelta(building.distance-race.distance,race.length)>0&&RR.loopDelta(building.distance-race.distance,race.length)<130&&Math.abs(building.x-race.x)*RR.AIRSPACE_HALF_WIDTH<building.width/2+5&&race.altitude>building.bottom-5&&race.altitude<building.height+5);
     const navigation=race.navigation();const corner=navigation.remaining<Math.max(150,race.speed*2.3)?navigation.corner:null;
     const incoming=race.traffic.find(vehicle=>{const gap=RR.loopDelta(vehicle.distance-race.distance,race.length);return gap>0&&gap<170&&Math.abs(vehicle.x-race.x)*RR.AIRSPACE_HALF_WIDTH<vehicle.width/2+12&&Math.abs(vehicle.altitude-race.altitude)<vehicle.height/2+12;});
-    byId('race-status').textContent=race.respawnTimer>0?'已坠毁 · '+Math.ceil(race.respawnTimer)+' 秒后自动复活':race.wrongWayTime>0?'逆向飞行 · '+Math.max(0,3-race.wrongWayTime).toFixed(1)+' 秒后强制坠毁':race.arrest>0?'雷达锁定 '+Math.round(race.arrest/3*100)+'%':race.altitude>190?'云顶浓雾 · 越高视野越差 · S 下降':race.cloudCover>.25?'云团遮挡 · 减速观察楼体箭头':incoming?'逆向接近：'+incoming.name+' · 升降或转向避让':corner?'急弯接近 · 看楼体箭头减速转向':obstacle?'楼宇接近 · A/D 转向绕行':race.boosting?'SPRINT / 空格冲刺':race.speed<10?'Shift 加速 · 空格冲刺':'观察楼体箭头 · A/D 手动转向';
+    byId('race-status').textContent=race.respawnTimer>0?'已坠毁，'+Math.ceil(race.respawnTimer)+' 秒后复活':race.wrongWayTime>0?'逆行，'+Math.max(0,3-race.wrongWayTime).toFixed(1)+' 秒后坠毁，请掉头或刹停':race.arrest>0?'空警锁定 '+Math.round(race.arrest/3*100)+'%':race.altitude>190?'高空浓雾，按 S 下降':race.cloudCover>.25?'进入云团，请减速观察':incoming?incoming.name+'迎面接近，请升降或转向避让':corner?'前方急弯，看楼体箭头减速转向':obstacle?'前方楼宇，按 A/D 绕行':race.boosting?'正在冲刺，消耗冲刺值':race.speed<10?'Shift 加速，空格冲刺':'看楼体箭头，按 A/D 转向';
+    byId('race-status').dataset.warning=String(race.respawnTimer>0||race.wrongWayTime>0||race.arrest>0||race.altitude>190||!!incoming||!!obstacle);
     byId('countdown').textContent=race.state==='countdown'?Math.max(1,Math.ceil(race.countdown)):race.respawnTimer>0?Math.ceil(race.respawnTimer):'';
     updateMap();
   }
@@ -194,12 +249,24 @@
       renderer.render(race,false,accumulator*60,previousMotion);audio.update(race);
       uiTimer+=elapsed;if(uiTimer>.05){updateHUD();uiTimer=0;}
     }else{
-      demo.totalTime+=elapsed;demo.distance+=elapsed*22;demo.speed=55;demo.altitude=130;demo.x=-.13+Math.sin(timestamp*.0001)*.12;demo.lean=0;
+      if(!reducedMotion.matches){demo.totalTime+=elapsed;demo.distance+=elapsed*22;demo.x=-.13+Math.sin(timestamp*.0001)*.12;}
+      demo.speed=55;demo.altitude=130;demo.lean=0;
       demo.riders.forEach((aircraft,index)=>{aircraft.distance=demo.distance+45+index*65;aircraft.altitude=120+index%3*12;aircraft.speed=55;});demo.police.distance=demo.distance-400;renderer.render(demo,true);
     }
     requestAnimationFrame(frame);
   }
   window.addEventListener('keydown',event=>{
+    const dialog=!byId('graphics-error').hidden?byId('graphics-error'):document.querySelector('.modal:not([hidden])');
+    if(dialog&&event.code==='Tab'){
+      const controls=Array.from(dialog.querySelectorAll('button:not(:disabled), select, a[href], summary')).filter(element=>element.getClientRects().length>0);
+      const first=controls[0];const last=controls[controls.length-1];
+      if(first&&(!controls.includes(document.activeElement)||(event.shiftKey&&document.activeElement===first)||(!event.shiftKey&&document.activeElement===last))){
+        event.preventDefault();(event.shiftKey?last:first).focus();
+      }
+      return;
+    }
+    if(event.code==='Escape'&&['help','garage','result'].includes(screen)&&byId('graphics-error').hidden){event.preventDefault();goMenu();return;}
+    if(dialog&&dialog.id!=='pause')return;
     const editing=['SELECT','INPUT','TEXTAREA'].includes(document.activeElement.tagName);
     if(editing)return;
     if(keyMap[event.code]&&screen==='race'){event.preventDefault();keys.add(event.code);}
@@ -215,13 +282,12 @@
     const release=()=>{touch.delete(button.dataset.control);button.classList.remove('held');};
     button.addEventListener('pointerup',release);button.addEventListener('pointercancel',release);button.addEventListener('lostpointercapture',release);
   });
-  function toggleSound(){save.sound=!save.sound;audio.start().then(()=>audio.setEnabled(save.sound));persist();}
-  function changeCamera(){const name=renderer.cycleCamera();byId('camera').textContent='视角 '+name;toast(name+'视角');}
+  function toggleSound(){save.sound=!save.sound;audio.start().then(()=>audio.setEnabled(save.sound)).catch(()=>toast('声音未能启动，请确认浏览器允许播放音频。'));persist();}
+  function changeCamera(){const name=renderer.cycleCamera();byId('camera').textContent='视角 '+name;byId('camera').setAttribute('aria-label','切换视角，当前为'+name);toast('已切换为'+name+'视角');}
   byId('camera').addEventListener('click',changeCamera);
   window.addEventListener('rr-graphics-lost',()=>{
     if(screen==='race')togglePause();
-    byId('graphics-error').hidden=false;
-    byId('graphics-detail').textContent='浏览器的 3D 图形上下文已中断。比赛已暂停，点击重新加载后可从已保存的进度继续。';
+    showGraphicsError('3D 画面已中断，比赛已暂停。重新加载将返回菜单，不能继续本场比赛。'+(storageAvailable?'已保存的奖金和升级仍会保留。':'当前浏览器无法保存进度，重新加载会丢失本次记录。'));
   });
   byId('graphics-retry').addEventListener('click',()=>location.reload());
   byId('play').addEventListener('click',startRace);byId('pause-button').addEventListener('click',togglePause);byId('resume').addEventListener('click',togglePause);
@@ -231,6 +297,12 @@
   byId('help-open').addEventListener('click',()=>showScreen('help'));byId('help-close').addEventListener('click',goMenu);
   byId('sound').addEventListener('click',toggleSound);
   byId('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else toast('当前浏览器不支持全屏，请使用横屏');}catch{toast('浏览器未允许全屏');}});
+  document.addEventListener('fullscreenchange',()=>{
+    const active=!!document.fullscreenElement;
+    byId('fullscreen').textContent=active?'退出全屏':'全屏';
+    byId('fullscreen').setAttribute('aria-label',active?'退出全屏':'进入全屏');
+    byId('fullscreen').setAttribute('aria-pressed',String(active));
+  });
   byId('difficulty').addEventListener('change',renderTracks);
   byId('mode').addEventListener('change',()=>{if(byId('mode').value==='career'){trackId=TRACKS[(save.stage%6)%3].id;demo=new Race({track:trackId});}renderTracks();});
   renderTracks();updatePilot();showScreen('menu');requestAnimationFrame(frame);

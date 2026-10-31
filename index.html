@@ -4,43 +4,140 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0d1018">
-  <meta name="description" content="RR_Kobe 3D 城市空战：驾驶直升机穿越高楼，升降闪避，侧向攻击。">
+  <meta name="description" content="RR_Kobe 3D 城市空战：驾驶直升机穿越高楼，完成三圈竞速，用肘击阻挡对手。支持离线游玩。">
   <title>RR_KOBE 3D · 城市空战</title>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="styles3d.css">
+  <link rel="stylesheet" href="styles.css?v=ui-v2">
 </head>
 <body>
   <main id="game-shell">
     <canvas id="world" aria-label="三维城市直升机飞行画面" tabindex="0"></canvas>
     <div class="vignette" aria-hidden="true"></div>
     <header class="brandbar">
-      <a class="wordmark" href="./index.html">RR<span>_</span>KOBE <em>3D</em><small>城市空战</small></a>
-      <div class="header-right"><span class="edition">SKY / COMBAT</span><button id="camera" class="icon-button" aria-label="切换飞行视角">视角 追尾</button><button id="sound" class="icon-button" aria-label="切换声音">声音 开</button><button id="fullscreen" class="icon-button" aria-label="全屏">全屏 ⛶</button></div>
-    </header>
-    <section id="menu" class="screen active">
-      <div class="hero">
-        <div class="eyebrow"><i></i> OWN THE SKYLINE</div><h1>云际<span>突围<span class="title-dot">.</span></span></h1>
-        <p class="hero-copy">穿越楼宇。抢占空域。<br>手动转向，在城市天际线之间突破重围。</p>
-        <div class="menu-buttons"><button id="play" class="primary">开始飞行 <span>↗</span></button><button id="garage-open" class="secondary">机库 <span>↗</span></button><button id="help-open" class="text-button">操作指南 ↗</button></div>
-        <div class="pilot"><span class="pilot-icon">K</span><div><strong>KOBE / 空中猎手</strong><small id="pilot-stats">CADET · $0</small></div></div>
+      <a class="wordmark" href="./index.html" aria-label="RR_Kobe 城市空战，返回首页">RR_KOBE <em>3D</em><small>城市空战</small></a>
+      <div class="header-right">
+        <button id="camera" class="icon-button" aria-label="切换视角，当前为追尾">视角 追尾</button>
+        <button id="sound" class="icon-button" aria-label="声音" aria-pressed="true">声音 开</button>
+        <button id="fullscreen" class="icon-button" aria-label="进入全屏" aria-pressed="false">全屏</button>
       </div>
-      <div class="race-picker"><div class="section-label">选择你的飞行空域 <span>01 — 03</span></div><div id="track-list"></div><div class="race-options"><label>难度 <select id="difficulty"><option value="easy">新手</option><option value="normal" selected>标准</option><option value="hard">硬核</option></select></label><label>模式 <select id="mode"><option value="quick">快速飞行</option><option value="career">生涯任务</option></select></label></div><p class="fineprint">三维城市空战 · 无需联网 · 自动保存</p></div>
-      <footer class="menu-footer"><span>HOVER. TURN. STRIKE.</span><span>W S 升降 <b>·</b> A D 转向 <b>·</b> SHIFT 加速 <b>·</b> 空格 冲刺 <b>·</b> CTRL 刹车</span><span>EST. 2026</span></footer>
+    </header>
+    <section id="menu" class="screen" aria-label="飞行准备">
+      <div class="hero">
+        <h1>云际突围</h1>
+        <p class="hero-copy">驾驶直升机穿过高楼，在三圈竞速中用肘击阻挡对手。弯道要自己转，先看楼上的箭头，再加速。</p>
+        <div class="menu-buttons"><button id="play" class="primary">开始飞行</button></div>
+        <div class="menu-links"><button id="garage-open" class="text-button">机库升级</button><button id="help-open" class="text-button">操作说明</button></div>
+        <div class="pilot"><span class="pilot-number" aria-hidden="true">24</span><div><strong>KOBE · 湖人 24 号</strong><small id="pilot-stats">新飞行员 · $0 · 获胜 0 次</small></div></div>
+      </div>
+      <div class="race-picker">
+        <h2>选择赛道</h2>
+        <div id="track-list" role="group" aria-label="赛道"></div>
+        <div class="race-options">
+          <label>难度<select id="difficulty"><option value="easy">新手</option><option value="normal" selected>标准</option><option value="hard">硬核</option></select></label>
+          <label>模式<select id="mode" aria-describedby="mode-description"><option value="quick">快速飞行</option><option value="career">生涯任务</option></select></label>
+        </div>
+        <p id="mode-description" class="fineprint">自由选择赛道，跑完三圈结算。</p>
+      </div>
+      <footer class="menu-footer">
+        <div class="quick-controls"><span><kbd>W S</kbd>升降</span><span><kbd>A D</kbd>转向</span><span><kbd>Shift</kbd>加速</span><span><kbd>空格</kbd>冲刺</span><span><kbd>J K</kbd>肘击</span></div>
+        <p id="menu-save-status">支持离线游玩，进度保存在本浏览器。</p>
+      </footer>
     </section>
     <section id="hud" hidden aria-label="飞行仪表盘">
-      <div class="hud-top"><div class="position"><small>POSITION</small><strong id="position">8<span>/ 8</span></strong></div><div class="race-meta"><strong id="race-title">云际新区</strong><span id="race-timer">00:00.00</span></div><div class="altitude-readout"><small>ALTITUDE / 高度</small><strong id="altitude-value">58 <span>M</span></strong><span id="vertical-value">悬停</span></div><button id="pause-button" class="icon-button" aria-label="暂停飞行">暂停 Ⅱ</button></div>
-      <div class="route-progress"><div id="progress-fill"></div><span id="distance">0.00 / 4.50 KM</span></div><div id="race-message" role="status" aria-live="polite"></div><div id="countdown"></div>
-      <aside class="circuit-map"><span>CIRCUIT <b id="lap-label">1 / 3 圈</b></span><canvas id="route-map" width="320" height="240" aria-label="闭环赛道小地图，亮绿色为玩家，彩色为对手，白色方块为起终点"></canvas></aside>
-      <div class="hud-bottom"><div class="integrity"><small>生命值 <span id="health-number">100 / 100</span></small><div class="meter"><div id="health-fill"></div></div><small>冲刺值 <span id="nitro-number">100%</span></small><div class="meter nitro"><div id="nitro-fill"></div></div></div><div class="speed"><span id="speed-number">000</span><div><strong>KM/H</strong><small id="gear">悬停</small></div></div><div class="race-mini"><span id="combat-stat">击落 0</span><span id="race-status">Shift 加速 · 空格冲刺</span></div></div>
+      <div class="hud-top">
+        <div class="position"><small>名次</small><strong id="position">8<span> / 8</span></strong></div>
+        <div class="race-meta"><strong id="race-title">云际新区</strong><span id="race-timer">00:00.00</span></div>
+        <div class="altitude-readout"><small>高度</small><strong id="altitude-value">58 <span>米</span></strong><span id="vertical-value">高度保持</span></div>
+        <button id="pause-button" class="icon-button" aria-label="暂停飞行">暂停</button>
+      </div>
+      <div class="route-progress"><div id="progress-fill"></div><span id="distance">第 1 / 3 圈</span></div>
+      <div id="race-message" role="status" aria-live="polite" aria-atomic="true"></div>
+      <div id="countdown" aria-label="起飞或复活倒计时"></div>
+      <aside class="circuit-map"><span>赛道<b id="lap-label">1 / 3 圈</b></span><canvas id="route-map" width="320" height="240" aria-label="闭环赛道小地图：亮绿箭头是自己，彩点是对手，红点是空警，白方块是起终点"></canvas></aside>
+      <div class="hud-bottom">
+        <div class="integrity">
+          <small>生命值<span id="health-number">100 / 100</span></small><div class="meter"><div id="health-fill"></div></div>
+          <small>冲刺值<span id="nitro-number">0%</span></small><div class="meter nitro"><div id="nitro-fill"></div></div>
+        </div>
+        <div class="speed"><span id="speed-number">000</span><div><strong>km/h</strong><small id="gear">悬停</small></div></div>
+        <div class="race-mini"><span id="combat-stat">击落 0</span><span id="race-status">Shift 加速，空格冲刺</span></div>
+      </div>
     </section>
-    <section id="pause" class="screen modal" hidden><div class="panel"><div class="eyebrow">HOLD YOUR POSITION</div><h2>空中待命</h2><p>已暂停飞行，准备好后继续任务。</p><button id="resume" class="primary">继续飞行 →</button><button id="restart" class="secondary">重新起飞</button><button id="quit" class="text-button">返回主菜单</button></div></section>
-    <section id="result" class="screen modal" hidden><div class="panel result-panel"><div class="eyebrow" id="result-eyebrow">EXTRACTION POINT</div><h2 id="result-title">抵达终点！</h2><p id="result-description"></p><div id="result-stats" class="result-grid"></div><button id="result-next" class="primary">再次起飞 →</button><button id="result-menu" class="secondary">返回机库 / 菜单</button></div></section>
-    <section id="garage" class="screen modal" hidden><div class="panel wide"><div class="eyebrow">READY FOR TAKEOFF</div><h2>你的机库 <span id="cash"></span></h2><p>完成飞行赚取奖金，升级动力、装甲、增压与飞控。每次起飞自动修复机体。</p><div id="upgrade-list"></div><button id="garage-close" class="secondary">返回空域 →</button><p class="fineprint" id="save-status"></p></div></section>
-    <section id="help" class="screen modal" hidden><div class="panel wide"><div class="eyebrow">FLIGHT MANUAL</div><h2>城市飞行指南</h2><div class="controls-grid"><span><kbd>W / ↑</kbd> 上升</span><span><kbd>S / ↓</kbd> 下降</span><span><kbd>A D / ← →</kbd> 左右转向</span><span><kbd>Shift</kbd> 普通加速 / 不消耗冲刺值</span><span><kbd>Space</kbd> 冲刺 / 消耗冲刺值</span><span><kbd>Ctrl</kbd> 刹车 / 减速至悬停</span><span><kbd>J / K</kbd> 向左 / 向右肘击</span><span><kbd>P / Esc</kbd> 暂停 / 继续</span><span><kbd>M</kbd> 静音</span><span><kbd>C</kbd> 追尾 / 侧后 / 驾驶舱</span><span><kbd>手柄</kbd> 左摇杆升降转向 · RT 普通加速</span><span><kbd>手柄</kbd> LT 刹车 · A 冲刺 · X/B 肘击</span></div><p>按住 Shift 普通加速，不消耗冲刺值；按住空格冲刺，获得更高速度并消耗冲刺值。松开空格自动恢复冲刺值，耗尽后需松开再按才能再次冲刺。两键同时按下不会重复扣除冲刺值；Ctrl 刹车优先。松开两键后逐渐减速，可悬停时独立升降和原地转向。</p><p>主干道宽 128 米，总赛道宽 256 米，两侧连续高楼封闭边界。A/D 手动控制机头和视角，弯道不再自动转向。观察贴在楼房上的箭头选择方向，缓冲区障碍数量为主干道的两倍，尽量走主干道。高度限制为 8–240 米，楼房均高于上限。顶部为无文字云层，190 米后雾气逐渐加重，240 米时只能看见浓雾；横跨赛道的连廊已移除。云团只遮挡视野，不扣血。J/K 让小人收拳折臂，用肘尖左右撞击，命中后会沿攻击方向平滑击退目标，撞楼时按碰撞速度另外扣血；需与目标近距离并排、保持相近高度。对手名称变红时可升降或转向躲避。跑完三圈后结算，生涯前三名晋级。飞机相撞只会互相阻挡和减速，相对速度严格大于 150 km/h 时双方各扣 25 血，持续接触不会逐帧重复扣血；篮球碰撞扣 25 血，其他移动障碍仍会直接造成坠毁。撞楼按速度扣 25–100 血：150 km/h 及以下扣 25，达到当前普通极速扣 100；持续贴住同一楼体不会逐帧扣血，生命耗尽才坠毁。连续逆行 3 秒强制坠毁，请及时掉头或刹停。坠毁 3 秒后复活，获得攻击保护（不能抵挡碰撞），比赛计时和对手继续。篮球、篮筐、客机、飞行汽车、UFO、飞鸟、火箭会迎面接近。开局冲刺值为 0。满血 100，每次受攻击扣 15 血；绿色血包加 25 血，蓝色补给加 35 冲刺值，资源满时不消耗补给；小地图中亮绿箭头是自己，彩点为对手，红点为空警，白方块为起终点。</p><button id="help-close" class="primary">准备起飞 →</button></div></section>
-    <nav id="touch-controls" aria-label="触屏飞行控制" hidden><div class="flight-pad"><button data-control="up" aria-label="上升">升 ↑</button><button data-control="left" aria-label="向左转向">◀</button><button data-control="down" aria-label="下降">降 ↓</button><button data-control="right" aria-label="向右转向">▶</button></div><div><button data-control="attackLeft">左肘</button><button data-control="attackRight">右肘</button><button data-control="accelerate">加速</button><button data-control="boost">冲刺</button><button data-control="brake">刹车</button></div></nav>
-    <section id="graphics-error" class="screen modal" hidden role="alert"><div class="panel"><div class="eyebrow">3D GRAPHICS</div><h2>需要 3D 图形支持</h2><p id="graphics-detail"></p><button id="graphics-retry" class="primary">重新加载 →</button></div></section>
-    <div id="toast" role="status" aria-live="polite"></div>
+    <section id="pause" class="screen modal" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <div class="panel">
+        <h2 id="pause-title">飞行已暂停</h2><p>准备好后继续，也可以重新开始本场比赛。</p>
+        <button id="resume" class="primary">继续飞行</button><button id="restart" class="secondary">重新开始本场</button><button id="quit" class="text-button">返回菜单</button>
+      </div>
+    </section>
+    <section id="result" class="screen modal" hidden role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="panel result-panel">
+        <h2 id="result-title">比赛结束</h2><p id="result-eyebrow"></p><p id="result-description"></p>
+        <div id="result-stats" class="result-grid"></div>
+        <button id="result-next" class="primary">再飞一场</button><button id="result-menu" class="secondary">前往机库</button>
+      </div>
+    </section>
+    <section id="garage" class="screen modal" hidden role="dialog" aria-modal="true" aria-labelledby="garage-title">
+      <div class="panel wide">
+        <div class="panel-heading"><div><h2 id="garage-title" tabindex="-1">机库升级</h2><p>可用奖金 <span id="cash">$0</span></p></div><button id="garage-close" class="icon-button">返回菜单</button></div>
+        <p>升级从下次起飞生效。每次新开一局都会恢复全部生命。</p>
+        <div id="upgrade-list"></div><p id="save-status" class="fineprint"></p>
+      </div>
+    </section>
+    <section id="help" class="screen modal" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+      <div class="panel wide">
+        <div class="panel-heading"><div><h2 id="help-title" tabindex="-1">操作说明</h2><p>先用 Shift 加速；需要冲刺时再按空格。</p></div><button id="help-close" class="icon-button">返回菜单</button></div>
+        <dl class="controls-grid">
+          <div><dt>上升 / 下降</dt><dd><kbd>W / S</kbd> <kbd>↑ / ↓</kbd></dd></div>
+          <div><dt>左右转向</dt><dd><kbd>A / D</kbd> <kbd>← / →</kbd></dd></div>
+          <div><dt>普通加速</dt><dd><kbd>Shift</kbd></dd></div>
+          <div><dt>冲刺</dt><dd><kbd>空格</kbd></dd></div>
+          <div><dt>刹车至悬停</dt><dd><kbd>Ctrl</kbd></dd></div>
+          <div><dt>向左 / 向右肘击</dt><dd><kbd>J / K</kbd></dd></div>
+          <div><dt>暂停 / 继续</dt><dd><kbd>P / Esc</kbd></dd></div>
+          <div><dt>切换视角</dt><dd><kbd>C</kbd></dd></div>
+          <div><dt>开关声音</dt><dd><kbd>M</kbd></dd></div>
+        </dl>
+        <div class="help-rules">
+          <details open><summary>加速、冲刺与转弯</summary><ul>
+            <li>按住 Shift 普通加速，不消耗冲刺值。空格冲刺更快，但会消耗冲刺值；同时按下两键也只消耗一次。</li>
+            <li>开局冲刺值为 0，松开空格会自动恢复。耗尽后要松开再按才能冲刺，期间仍可用 Shift 加速。</li>
+            <li>松开加速和冲刺键后会逐渐减速。Ctrl 刹车优先于这两键，悬停时仍可升降和原地转向。</li>
+            <li>A/D 同时控制机头和视角，弯道不会自动转向。看楼上的 SKYWAY 和 PASS LEFT / PASS RIGHT 箭头，急弯前松开空格并刹车。</li>
+          </ul></details>
+          <details><summary>赛道、高度与完赛</summary><ul>
+            <li>三条赛道都是闭合环线，每场跑完 3 圈。生涯共 6 站，取得前三名才能晋级。</li>
+            <li>主干道宽 128 米，总赛道宽 256 米。两侧连续高楼封闭边界，外围缓冲区障碍数量是主干道的两倍。</li>
+            <li>飞行高度为 8 至 240 米，楼房高于赛道上限，无法从顶部越过。190 米后雾气越来越浓，到 240 米时只能看见雾，按 S 下降恢复视野。云团只挡视线，不扣血。</li>
+            <li>连续逆行 3 秒会强制坠毁，及时掉头或刹停可重置计时。坠毁后 3 秒自动复活，比赛计时和对手继续前进。</li>
+            <li>小地图中，亮绿箭头是自己，彩点是对手，红点是空警，白方块是起终点。没有空中引导线，路线方向以楼体箭头为准。</li>
+          </ul></details>
+          <details><summary>肘击、碰撞与复活</summary><ul>
+            <li>靠近对手并排飞行，保持相近高度，按 J/K 向左/右出肘。每次攻击有蓄力和收招，命中扣 15 血，并沿出肘方向击退目标。对手名称变红时，可以升降或转向躲避。</li>
+            <li>飞机相撞会互相阻挡并减速。仅在双方三维相对速度大于 150 km/h 时，各扣 25 血；持续接触不会逐帧扣血，AI 之间也适用。</li>
+            <li>撞楼扣 25 至 100 血：碰撞速度不超过 150 km/h 扣 25 血，此后线性增加，达到当前普通极速扣 100 血，冲刺时也最多扣 100 血。贴住同一楼体不重复扣血，离开后再次碰撞会重新计算。被肘击推到楼上也会受到碰撞伤害。</li>
+            <li>篮球碰撞扣 25 血；迎面飞来的篮筐、客机、飞行汽车、UFO、飞鸟和火箭会直接造成坠毁。</li>
+            <li>满血固定为 100，生命耗尽会坠毁。复活时恢复全部生命和冲刺值，获得 3 秒攻击保护，但不能抵挡碰撞。复活护盾升级只延长攻击保护。</li>
+          </ul></details>
+          <details><summary>补给与机库升级</summary><ul>
+            <li>机身碰到补给的 10 米光圈即可自动拾取。绿色十字血包加 25 血，蓝色补给加 35 点冲刺值，都不会超过上限。</li>
+            <li>资源已满时显示 HP FULL / BOOST FULL，不会消耗补给。拾取后 25 秒刷新。</li>
+            <li>比赛奖金可用于升级动力、复活护盾、增压和飞控。奖金、升级和纪录保存在当前浏览器，正在进行的比赛不会保存。</li>
+          </ul></details>
+          <details><summary>手柄、触屏与声音</summary><ul>
+            <li>标准映射手柄：左摇杆或方向键升降转向，RT 加速，LT 刹车，A 冲刺，X/B 左右肘击，Start 暂停。连接后按一次按键激活。</li>
+            <li>触屏使用底部的升降、转向、加速、冲刺、刹车和左右肘击按钮。切换到后台会自动暂停。</li>
+            <li>C 可切换追尾、侧后和驾驶舱视角，M 可开关声音。声音异常时，先确认声音已打开，再用 <a href="tools/audio-check.html" target="_blank" rel="noopener">音效检测页（新窗口）</a>逐项试听。游戏和检测页都支持离线打开。</li>
+          </ul></details>
+        </div>
+      </div>
+    </section>
+    <nav id="touch-controls" aria-label="触屏飞行控制" hidden>
+      <div class="flight-pad"><button data-control="up" aria-label="上升">上升</button><button data-control="down" aria-label="下降">下降</button><button data-control="left" aria-label="向左转向">左转</button><button data-control="right" aria-label="向右转向">右转</button></div>
+      <div class="action-pad"><button data-control="attackLeft">左肘</button><button data-control="attackRight">右肘</button><button data-control="accelerate">加速</button><button data-control="boost">冲刺</button><button data-control="brake">刹车</button></div>
+    </nav>
+    <section id="graphics-error" class="screen modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="graphics-title" aria-describedby="graphics-detail"><div class="panel"><h2 id="graphics-title">无法显示 3D 画面</h2><p id="graphics-detail"></p><button id="graphics-retry" class="primary">重新加载</button></div></section>
+    <div id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   </main>
-  <script src="vendor/three.min.js"></script><script src="src/core.js?v=impacts-v3"></script><script src="src/track3d.js"></script><script src="src/motion.js?v=impacts-v3"></script><script src="src/renderer3d.js?v=impacts-v3"></script><script src="assets/audio/samples.js?v=pcm48k-v1"></script><script src="src/audio.js?v=pcm48k-v1"></script><script src="src/app.js?v=impacts-v3"></script>
+  <script src="vendor/three.min.js"></script><script src="src/core.js?v=impacts-v3"></script><script src="src/track3d.js"></script><script src="src/motion.js?v=impacts-v3"></script><script src="src/renderer3d.js?v=impacts-v3"></script><script src="assets/audio/samples.js?v=pcm48k-v1"></script><script src="src/audio.js?v=pcm48k-v1"></script><script src="src/app.js?v=ui-v2"></script>
 </body>
 </html>
