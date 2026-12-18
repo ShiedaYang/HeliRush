@@ -39,15 +39,20 @@ test('the exterior skyline cannot intrude into the flight corridor around tight 
   }
 });
 
-test('seven deterministic traffic types move against the race direction and stay inside their assigned bands',()=>{
+test('traffic is deterministic and oncoming, with basketballs free to cross the assigned bands',()=>{
   for(const theme of TRACKS){
     assert.deepEqual(makeTraffic(theme),makeTraffic(theme));const race=fixture({track:theme.id});const previous=race.traffic.map(vehicle=>({...vehicle}));
     assert.equal(new Set(previous.map(vehicle=>vehicle.type)).size,7);race.step(1/60);
     for(const [index,vehicle] of race.traffic.entries()){
-      assert.ok(Math.abs(vehicle.distance-previous[index].distance+vehicle.speed/60)<1e-8);
-      assert.ok(Math.abs(vehicle.altitude-previous[index].altitude)<.1);assert.ok(Math.abs(vehicle.x-previous[index].x)*AIRSPACE_HALF_WIDTH<.1);
+      assert.ok(vehicle.distance<previous[index].distance);
+      if(vehicle.type!=='basketball'){
+        assert.ok(Math.abs(vehicle.distance-previous[index].distance+vehicle.speed/60)<1e-8);
+        assert.ok(Math.abs(vehicle.altitude-previous[index].altitude)<.1);assert.ok(Math.abs(vehicle.x-previous[index].x)*AIRSPACE_HALF_WIDTH<.1);
+      }else{
+        assert.ok(Math.abs(vehicle.altitude-previous[index].altitude)<1);assert.ok(Math.abs(vehicle.x-previous[index].x)*AIRSPACE_HALF_WIDTH<1);
+      }
       assert.ok(Math.abs(vehicle.x)*AIRSPACE_HALF_WIDTH+vehicle.width/2<AIRSPACE_HALF_WIDTH);
-      if(vehicle.zone==='outer')assert.ok(Math.abs(vehicle.x)*AIRSPACE_HALF_WIDTH-vehicle.width/2>MAIN_HALF_WIDTH);
+      if(vehicle.zone==='outer'&&vehicle.type!=='basketball')assert.ok(Math.abs(vehicle.x)*AIRSPACE_HALF_WIDTH-vehicle.width/2>MAIN_HALF_WIDTH);
     }
   }
 });

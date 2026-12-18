@@ -2,10 +2,10 @@
   'use strict';
   const { Race, TRACKS, UPGRADES, defaultSave, normalizeSave, upgradeCost, buyUpgrade, applyResult, clamp }=RR;
   const byId=id=>document.getElementById(id);
-  const storageKey='rr-kobe-save-v1';
+  const storageKey='helirush-save-v1';
   let save=defaultSave();
   let storageAvailable=true;
-  try{save=normalizeSave(JSON.parse(localStorage.getItem(storageKey)));}catch{storageAvailable=false;}
+  try{save=normalizeSave(JSON.parse(localStorage.getItem(storageKey) ?? localStorage.getItem('rr-kobe-save-v1')));}catch{storageAvailable=false;}
   let renderer;
   try{renderer=new RRRenderer(byId('world'));}
   catch(error){
@@ -216,7 +216,10 @@
     byId('lap-label').textContent=lap+' / '+race.laps+' 圈';
     byId('progress-fill').style.width=clamp(race.distance/race.raceDistance*100,0,100)+'%';
     const health=Math.ceil(race.health/race.maxHealth*100);const nitro=Math.round(race.nitro/race.maxNitro*100);
-    byId('health-number').textContent=Math.ceil(race.health)+' / '+race.maxHealth;byId('health-fill').style.width=health+'%';byId('health-fill').style.background=health<30?'var(--danger)':'var(--acid)';
+    const healthState=RR.healthFeedback(race,race.totalTime);
+    byId('health-number').textContent=Math.ceil(race.health)+' / '+race.maxHealth;byId('health-fill').style.width=health+'%';
+    byId('health-meter').setAttribute('aria-valuenow',String(Math.ceil(race.health)));
+    byId('health-damage').style.left=healthState.health+'%';byId('health-damage').style.width=(healthState.trailHealth-healthState.health)+'%';byId('health-damage').style.opacity=String(healthState.opacity);
     byId('nitro-number').textContent=nitro+'%';byId('nitro-fill').style.width=nitro+'%';
     byId('speed-number').textContent=String(Math.round(race.speed*3.6)).padStart(3,'0');
     byId('gear').textContent=race.boosting?'冲刺':race.speed<1?'悬停':'巡航';

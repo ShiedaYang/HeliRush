@@ -61,7 +61,7 @@ test('curves cannot rotate any flight camera, while A and D yaw rotate it with t
     if(mode!==1)assert.ok(Math.abs(view.x/horizontal-pose.forwardX)<1e-12);
   }
 });
-test('airframe does not bob or flash and rotor phase is independent of forward speed',()=>{
+test('airframe does not bob or disappear and rotor phase is independent of forward speed',()=>{
   const {renderer,race}=fixture();renderer.demo=false;
   const model={root:new THREE.Group(),body:new THREE.Group(),rotor:new THREE.Group(),tailRotor:new THREE.Group(),flames:[],sirens:[]};
   race.distance=100;race.speed=80;race.invulnerable=2;race.totalTime=1;
@@ -108,7 +108,16 @@ test('the ground is the lower flight limit and clouds and ceiling fog obscure th
 
 test('medical and sprint supplies have visible distinct models and disappear while refreshing',()=>{
   const {renderer,race}=aircraftFixture();
-  for(const type of ['health','nitro']){const pack={type,distance:40,x:0,altitude:58,cooldown:0};const model=renderer.pickupModel(pack);assert.equal(model.name,'pickup-'+type);assert.ok(model.children.length>=5);renderer.placePickup(model,pack,race);assert.equal(model.visible,true);pack.cooldown=25;renderer.placePickup(model,pack,race);assert.equal(model.visible,false);}
+  for(const type of ['health','nitro']){const pack={type,distance:40,x:0,altitude:58,cooldown:0};const model=renderer.pickupModel(pack);assert.equal(model.name,'pickup-'+type);assert.ok(model.children.length>=5);renderer.placePickup(model,pack,race);assert.equal(model.visible,true);pack.cooldown=5;renderer.placePickup(model,pack,race);assert.equal(model.visible,false);}
+});
+
+test('consumed supplies stay hidden and reuse their model at the newly generated collision position',()=>{
+  const {renderer,race}=aircraftFixture();race.buildings=[];race.health=50;race.distance=40;
+  const pack={id:0,type:'health',distance:40,x:0,altitude:58,radius:3.5,cooldown:0};race.pickups=[pack];const model=renderer.pickupModel(pack);
+  renderer.placePickup(model,pack,race);const original=model.position.clone();race.collectPickups(race);renderer.placePickup(model,pack,race);assert.equal(model.visible,false);
+  const follower={...new RR.Race({seed:24}).riders[0],distance:100};race.riders=[follower];race.distance=600;race.time=4.99;race.updatePickups();renderer.placePickup(model,pack,race);assert.equal(model.visible,false);
+  race.time=5;race.updatePickups();race.distance=pack.distance-40;renderer.placePickup(model,pack,race);assert.equal(model.visible,true);
+  const pose=renderer.route.at(pack.distance,pack.x);assert.ok(Math.hypot(model.position.x-pose.x,model.position.y-pack.altitude,model.position.z-pose.z)<1e-8);assert.ok(model.position.distanceTo(original)>20);
 });
 
 test('pickup collection rings match physics and explicitly distinguish full resources from usable packs',()=>{
@@ -246,4 +255,68 @@ test('tail geometry never blocks the back number in chase or rear-quarter camera
       assert.equal(raycaster.intersectObject(model.tail,true).length,0,'tail occludes jersey at camera '+mode);
     }
   }
+});
+
+test('NPC name stays white while attacking and the visible health bar reflects elbow damage',()=>{
+  const {renderer,race}=fixture();race.buildings=[];race.police.down=Infinity;
+  const target={id:0,name:'TARGET',distance:0,x:5/RR.AIRSPACE_HALF_WIDTH,altitude:58,speed:0,health:100,down:0,cooldown:0,attack:.6,attackStartedAt:0,side:-1};
+  race.riders=[target];
+  const model={root:new THREE.Object3D(),body:new THREE.Object3D(),rotor:new THREE.Object3D(),tailRotor:new THREE.Object3D(),flames:[],sirens:[],label:{material:{color:new THREE.Color('#ff667d')}},healthBar:{scale:new THREE.Vector3()}};
+  Renderer.prototype.placeAircraft.call(renderer,model,target,race,false);
+  assert.equal(model.label.material.color.getHexString(),'ffffff');assert.equal(model.healthBar.scale.x,2.8);
+  race.attack(1);race.resolveElbow();Renderer.prototype.placeAircraft.call(renderer,model,target,race,false);
+  assert.equal(target.health,85);assert.equal(model.healthBar.scale.x,2.8*.85);
+  assert.equal(model.label.material.color.getHexString(),'ffffff');assert.equal(model.healthBar.visible,true);
+});
+
+test('world health segments stay left-anchored and place the red loss exactly after green health',()=>{
+  const {renderer,race,model}=aircraftFixture();renderer.nameplate(model,{name:'TARGET'});
+  assert.equal(model.healthScale,undefined);
+  Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  const left=-model.healthBar.center.x*model.healthBar.scale.x;
+  race.damage(15,'肘击',false);Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  const greenLeft=-model.healthBar.center.x*model.healthBar.scale.x;const greenRight=greenLeft+model.healthBar.scale.x;
+  const redLeft=-model.healthLoss.center.x*model.healthLoss.scale.x;const redRight=redLeft+model.healthLoss.scale.x;
+  assert.equal(model.healthBar.material.color.getHexString(),'64e39a');assert.equal(model.healthLoss.material.color.getHexString(),'ff677b');
+  assert.ok(Math.abs(left-greenLeft)<1e-10);assert.ok(Math.abs(greenRight-redLeft)<1e-10);assert.ok(Math.abs(redRight-1.4)<1e-10);
+  assert.equal(model.healthLoss.visible,true);assert.equal(model.healthLoss.material.opacity,1);
+  race.totalTime=1;Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  assert.equal(model.healthLoss.visible,false);assert.equal(model.healthBar.scale.x,2.8*.85);assert.equal(model.healthBackdrop.visible,true);
+});
+
+test('player overhead health works without a nameplate and follows third-person camera visibility',()=>{
+  const {renderer,race,model}=aircraftFixture();renderer.healthBars(model);assert.equal(model.label,undefined);
+  for(const mode of [0,1]){
+    renderer.cameraMode=mode;Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+    assert.equal(model.healthBar.visible,true);assert.equal(model.healthBackdrop.visible,true);
+  }
+  race.damage(15,'肘击',false);Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  assert.equal(model.healthBar.scale.x,2.8*.85);assert.equal(model.healthLoss.visible,true);assert.ok(model.healthBar.position.y>2.5);
+  renderer.cameraMode=2;Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  assert.equal(model.healthBar.visible,false);assert.equal(model.healthBackdrop.visible,false);assert.equal(model.healthLoss.visible,false);
+});
+
+test('red damage tint is isolated to the victim and restores every original material',()=>{
+  const {renderer,race,model}=aircraftFixture();const other=renderer.helicopter('#d9ff43',false,false);
+  const common=renderer.material('#192333',.75,.2);const commonColor=common.color.clone();
+  const original=other.damageMaterials.map(entry=>entry.material.color.getHexString());
+  race.damage(15,'肘击',false);Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  assert.ok(model.damageMaterials.every(entry=>entry.material.color.getHexString()==='ff344f'));
+  assert.deepEqual(other.damageMaterials.map(entry=>entry.material.color.getHexString()),original);assert.equal(common.color.getHexString(),commonColor.getHexString());
+  assert.equal(model.body.visible,true);
+  race.totalTime=1;Renderer.prototype.placeAircraft.call(renderer,model,race,race,true);
+  for(const entry of model.damageMaterials){assert.equal(entry.material.color.getHexString(),entry.color.getHexString());if(entry.emissive){assert.equal(entry.material.emissive.getHexString(),entry.emissive.getHexString());assert.equal(entry.material.emissiveIntensity,entry.intensity);}}
+});
+
+test('the rendered basketball follows its wandering 3D collision position rather than hovering at spawn',()=>{
+  const {renderer,race}=aircraftFixture();const ball=RR.makeTraffic(race.theme).find(vehicle=>vehicle.type==='basketball');const model=renderer.trafficModel(ball);
+  const positions=[];
+  for(let time=0;time<=30;time+=2){
+    const vehicle=race.predictTraffic(ball,time);race.distance=vehicle.distance-60;race.totalTime=time;
+    renderer.placeTraffic(model,vehicle,race);const pose=renderer.route.at(vehicle.distance,vehicle.x);
+    assert.equal(model.visible,true);assert.equal(model.position.x,pose.x);assert.equal(model.position.y,vehicle.altitude);assert.equal(model.position.z,pose.z);
+    assert.ok(Number.isFinite(model.rotation.x)&&Number.isFinite(model.rotation.z));positions.push(model.position.clone());
+  }
+  assert.ok(Math.max(...positions.map(position=>position.y))-Math.min(...positions.map(position=>position.y))>80);
+  assert.ok(positions.some(position=>position.distanceTo(positions[0])>100));
 });

@@ -53,8 +53,8 @@ test('elbows hit once at extension, obey direction and cooldown, and reward knoc
   for(let hit=0;hit<6;hit++){race.attack(1);tick(race,.72);}assert.equal(race.knockouts,1);assert.ok(target.down>0);assert.equal(race.hits,7);
   assert.ok(race.drainEvents().some(event=>event.type==='swing'));assert.equal(race.shots,undefined);
 });
-test('elbows cannot hit distant, vertically separated, overlapping or wrong-side aircraft',()=>{
-  for(const offset of [{x:.6,distance:0,altitude:58},{x:2.88/AIRSPACE_HALF_WIDTH,distance:12,altitude:58},{x:2.88/AIRSPACE_HALF_WIDTH,distance:0,altitude:65},{x:-2.88/AIRSPACE_HALF_WIDTH,distance:0,altitude:58},{x:.54/AIRSPACE_HALF_WIDTH,distance:0,altitude:58}]){
+test('elbows cannot hit distant, vertically separated or wrong-side aircraft',()=>{
+  for(const offset of [{x:.6,distance:0,altitude:58},{x:2.88/AIRSPACE_HALF_WIDTH,distance:12,altitude:58},{x:2.88/AIRSPACE_HALF_WIDTH,distance:0,altitude:65},{x:-2.88/AIRSPACE_HALF_WIDTH,distance:0,altitude:58}]){
     const race=running();const target=race.riders[0];Object.assign(target,offset,{cooldown:100});
     assert.equal(race.elbowReach(race,target,1),false);
     if(Math.abs(offset.x)*AIRSPACE_HALF_WIDTH<1.6)continue;
@@ -67,8 +67,8 @@ test('buildings block elbow contact between adjacent aircraft',()=>{
 });
 test('climbing during an enemy elbow windup avoids the contact',()=>{
   for(const dodge of [false,true]){
-    const race=running();const enemy=race.riders[0];enemy.distance=0;enemy.x=2.88/AIRSPACE_HALF_WIDTH;enemy.altitude=58;enemy.cooldown=0;
-    race.step(1/60);assert.ok(race.drainEvents().some(event=>event.type==='warning'));assert.equal(race.health,100);
+    const race=running();const enemy=race.riders[0];enemy.distance=0;enemy.x=2.88/AIRSPACE_HALF_WIDTH;enemy.altitude=55.5;enemy.cooldown=0;
+    race.step(1/60);assert.equal(enemy.attackHitPending,true);assert.equal(race.drainEvents().some(event=>event.type==='warning'),false);assert.equal(race.health,100);
     tick(race,.5,{up:dodge});assert.equal(race.health,dodge?100:85);
   }
 });

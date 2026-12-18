@@ -40,9 +40,9 @@ test('clouds are deterministic, reduce visibility and do not collide, damage, sl
 });
 
 test('health packs heal exactly 25, cap at 100, disappear and do not repeat within their cooldown',()=>{
-  const race=fixture();race.health=40;const pack=pickup('health');race.pickups=[pack];race.collectPickups(race);assert.equal(race.health,65);assert.equal(pack.cooldown,25);
-  race.collectPickups(race);tick(race,1);assert.equal(race.health,65);assert.ok(pack.cooldown>23);assert.equal(race.drainEvents().filter(event=>event.type==='pickup').length,1);
-  pack.cooldown=0;race.health=90;race.collectPickups(race);assert.equal(race.health,100);assert.equal(pack.cooldown,25);
+  const race=fixture();race.health=40;const pack=pickup('health');race.pickups=[pack];race.collectPickups(race);assert.equal(race.health,65);assert.equal(pack.cooldown,5);
+  race.collectPickups(race);tick(race,1);assert.equal(race.health,65);assert.ok(pack.cooldown>3.9);assert.equal(race.drainEvents().filter(event=>event.type==='pickup').length,1);
+  pack.cooldown=0;race.health=90;race.collectPickups(race);assert.equal(race.health,100);assert.equal(pack.cooldown,5);
 });
 
 test('sprint supplies add 35 and respect upgraded capacity and the exhausted-Space release latch',()=>{
@@ -63,8 +63,8 @@ test('pickup contact is swept in 3D and rejects the wrong altitude or the other 
 
 test('flying through the visible collection halo picks up generated supplies without exact box alignment',()=>{
   for(const type of ['nitro','health']){
-    const race=fixture();const pack=makePickups(race.theme).find(item=>item.type===type&&item.altitude===58);race.pickups=[pack];
-    race.distance=pack.distance-25;race.x=0;race.heading=0;race.speed=45;race.health=40;race.nitro=5;
+    const race=fixture();const pack=makePickups(race.theme).find(item=>item.type===type);race.pickups=[pack];
+    race.distance=pack.distance-25;race.x=pack.x+9/128;race.altitude=pack.altitude;race.heading=routePose(race.segments,race.distance).heading;race.speed=45;race.health=40;race.nitro=5;
     tick(race,1,{accelerate:true});
     assert.equal(pack.cooldown>0,true,type);assert.equal(race.drainEvents().filter(event=>event.type==='pickup').length,1);
     if(type==='health')assert.equal(race.health,65);else assert.ok(race.nitro>=45);
@@ -81,12 +81,13 @@ test('the collection halo has a clear limit, supports vertical contact and does 
 test('pickup checks use world-space contact instead of discarding visible packs by route progress',()=>{
   const race=fixture();const pack=pickup('health',{distance:450});const pose=routePose(race.segments,pack.distance,pack.x);
   Object.assign(race,{distance:50,x:0,worldX:pose.x,worldZ:pose.z,poseDistance:50,poseX:0,health:50});race.pickups=[pack];
-  race.collectPickups(race);assert.equal(race.health,75);assert.equal(pack.cooldown,25);
+  race.collectPickups(race);assert.equal(race.health,75);assert.equal(pack.cooldown,5);
 });
 
-test('generated supplies avoid buildings, pause their refresh timer and return after 25 seconds',()=>{
+test('generated supplies avoid buildings, pause their refresh timer and relocate after five seconds',()=>{
   for(const theme of TRACKS){const race=new Race({track:theme.id});assert.deepEqual(makePickups(theme),makePickups(theme));assert.ok(race.pickups.length>30);for(const pack of race.pickups)assert.equal(race.nearbyBuildings(pack).some(building=>race.buildingHit(building,pack,pack,pack.radius+AIRCRAFT_RADIUS)!==null),false);}
-  const race=fixture();const pack=pickup('health');race.pickups=[pack];race.health=25;race.collectPickups(race);race.pause();tick(race,5);assert.equal(pack.cooldown,25);race.resume();race.distance=500;tick(race,25.1);assert.equal(pack.cooldown,0);
+  const race=fixture();const pack=pickup('health');race.pickups=[pack];race.health=25;race.collectPickups(race);race.pause();tick(race,5);assert.equal(pack.cooldown,5);race.resume();race.distance=500;
+  const follower={...new Race({seed:24}).riders[0],distance:100,cooldown:Infinity};race.riders=[follower];race.moveAircraft=()=>{};tick(race,5);assert.equal(pack.cooldown,0);assert.ok(pack.distance>100&&pack.distance<500);assert.equal(pack.respawnAt,undefined);
 });
 
 test('UFOs, birds and rockets travel against racers and their visible bodies have real collision volumes',()=>{

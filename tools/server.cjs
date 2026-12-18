@@ -17,5 +17,5 @@ const server=http.createServer((request,response)=>{
     response.end(request.method==='HEAD'?undefined:data);
   });
 });
-server.listen(port,'127.0.0.1',()=>console.log('RR_KOBE ready: http://127.0.0.1:'+port));
+server.listen(port,'127.0.0.1',()=>console.log('HeliRush ready: http://127.0.0.1:'+port));
 server.on('error',error=>{console.error(error.code==='EADDRINUSE'?'Port is busy. Set PORT to another number.':error.message);process.exitCode=1;});

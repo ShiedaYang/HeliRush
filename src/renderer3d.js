@@ -21,6 +21,7 @@
       this.gpu.toneMapping = THREE.ACESFilmicToneMapping; this.gpu.toneMappingExposure = 1.15;
       this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(62, 1, .1, 2600);
       this.cameraMode = 0; this.cameraNames = ['追尾', '侧后', '驾驶舱'];
+      this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
       this.cameraPosition = new THREE.Vector3(); this.cameraTarget = new THREE.Vector3();
       this.geometryCache = new Map(); this.materialCache = new Map(); this.lastRace = null;
       this.hemisphere = new THREE.HemisphereLight('#d8eaff', '#586078', 2);
@@ -214,14 +215,35 @@
       if (player) this.plane(body, .5, .25, this.textTexture('24', '#24344c', '#d9ff43', 128, 64), [0, -.38, 1.17]);
       const uniform = police ? null : uniforms[player ? 0 : 1 + crewIndex % (uniforms.length - 1)];
       const pilot = this.crew(body, player, uniform);
-      return { root, body, rotor, tail, tailRotor, pilot, flames, sirens, player };
+      const damageMaterials = new Map();
+      body.traverse(object => {
+        if (!object.isMesh) return;
+        const isolate = original => {
+          if (!damageMaterials.has(original)) {
+            const material = original.clone();
+            damageMaterials.set(original, { material, color: material.color.clone(), emissive: material.emissive?.clone(), intensity: material.emissiveIntensity });
+            this.worldMaterials.push(material);
+          }
+          return damageMaterials.get(original).material;
+        };
+        object.material = Array.isArray(object.material) ? object.material.map(isolate) : isolate(object.material);
+      });
+      return { root, body, rotor, tail, tailRotor, pilot, flames, sirens, player, damageMaterials: [...damageMaterials.values()] };
     }
     nameplate(model, entity) {
       const material = new THREE.SpriteMaterial({ map: this.textTexture(entity.name, '#101a2b', '#ffffff', 512, 96), depthWrite: false });
       const label = new THREE.Sprite(material); label.position.set(0, 3.5, 0); label.scale.set(3.2, .6, 1);
-      const healthMaterial = new THREE.SpriteMaterial({ color: '#d9ff43', depthWrite: false });
-      const health = new THREE.Sprite(healthMaterial); health.position.set(0, 3.1, 0); health.scale.set(2.8, .07, 1);
-      model.root.add(label, health); model.label = label; model.healthBar = health; this.worldMaterials.push(material, healthMaterial);
+      model.root.add(label); model.label = label; this.worldMaterials.push(material);
+      this.healthBars(model);
+    }
+    healthBars(model) {
+      const makeBar = (color, order) => {
+        const material = new THREE.SpriteMaterial({ color, depthWrite: false, depthTest: false, toneMapped: false });
+        const sprite = new THREE.Sprite(material); sprite.position.set(0, 3.1, 0); sprite.scale.set(2.8, .11, 1); sprite.renderOrder = order;
+        this.worldMaterials.push(material); model.root.add(sprite); return sprite;
+      };
+      model.healthBackdrop = makeBar('#142033', 10); model.healthLoss = makeBar('#ff677b', 11); model.healthBar = makeBar('#64e39a', 12);
+      model.healthLoss.visible = false;
     }
     windowTexture(night, style) {
       const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 256; const context = canvas.getContext('2d');
@@ -381,7 +403,7 @@
       const gap = RR.loopDelta(vehicle.distance - race.distance, race.length); model.visible = gap > -130 && gap < 1300;
       if (!model.visible) return;
       const pose = this.route.at(vehicle.distance, vehicle.x); model.position.set(pose.x, vehicle.altitude, pose.z); model.rotation.set(0, -pose.heading - Math.PI, 0);
-      if (vehicle.type === 'basketball') { model.rotation.x = race.totalTime * .7; model.rotation.z = race.totalTime * .4; }
+      if (vehicle.type === 'basketball') { model.rotation.x = race.totalTime * 2.6 + (vehicle.phase || 0); model.rotation.z = race.totalTime * 1.8 + (vehicle.phase || 0) * .7; }
       if (vehicle.type === 'bird') for (const wing of model.userData.wings) wing.rotation.z = wing.userData.side * Math.sin(race.totalTime * 9 + (vehicle.phase || 0)) * .6;
       if (vehicle.type === 'rocket') model.userData.flame.scale.y = 6 + Math.sin(race.totalTime * 15) * .4;
     }
@@ -497,7 +519,7 @@
       this.hemisphere.intensity = race.theme.id === 'night' ? 1.2 : 2;
       this.sunlight.intensity = race.theme.id === 'night' ? 1.2 : 2.7; this.sunlight.color.set(race.theme.id === 'night' ? '#aebdff' : '#ffe1c1');
       this.buildCity(race); this.buildSky(race); this.buildWeather(race);
-      this.player = this.helicopter('#d9ff43', false, true); this.world.add(this.player.root);
+      this.player = this.helicopter('#d9ff43', false, true); this.healthBars(this.player); this.world.add(this.player.root);
       this.riders = race.riders.map(aircraft => { const model = this.helicopter(aircraft.color, false, false, aircraft.id); this.nameplate(model, aircraft); this.world.add(model.root); return model; });
       this.police = this.helicopter('#e0e9f5', true, false); this.nameplate(this.police, race.police); this.world.add(this.police.root);
       this.trafficModels = race.traffic.map(vehicle => { const model = this.trafficModel(vehicle); this.world.add(model); return model; });
@@ -505,6 +527,21 @@
       this.headlight = new THREE.SpotLight('#c3e8ff', race.theme.id === 'night' ? 180 : 0, 120, .4, .6, 1);
       this.player.root.add(this.headlight, this.headlight.target); this.headlight.position.set(0, -.2, -1.7); this.headlight.target.position.set(0, -8, -70);
       this.boostLight = new THREE.PointLight('#8bceff', 0, 8, 1.5); this.boostLight.position.set(0, 1, 1.4); this.player.root.add(this.boostLight);
+    }
+    healthSegment(sprite, start, end) {
+      const width = Math.max(0, end - start) / RR.MAX_HEALTH;
+      sprite.scale.x = 2.8 * width;
+      if (sprite.center) sprite.center.x = width > 0 ? (.5 - start / RR.MAX_HEALTH) / width : .5;
+    }
+    damageTint(model, tint) {
+      if (!this.damageColor) this.damageColor = new THREE.Color('#ff344f');
+      for (const entry of model.damageMaterials || []) {
+        entry.material.color.copy(entry.color).lerp(this.damageColor, tint);
+        if (entry.emissive) {
+          entry.material.emissive.copy(entry.emissive).lerp(this.damageColor, tint);
+          entry.material.emissiveIntensity = entry.intensity + tint * .8;
+        }
+      }
     }
     placeAircraft(model, entity, race, player) {
       const difference = RR.loopDelta(entity.distance - race.distance, race.length); model.root.visible = player || difference > -100 && difference < 1000;
@@ -514,6 +551,8 @@
       model.root.rotation.y = -pose.heading;
       model.body.rotation.set(player ? entity.pitch || 0 : -.04, 0, down ? .7 : player ? -entity.lean * .18 : 0);
       model.body.position.y = 0; model.body.visible = !player || this.cameraMode !== 2 || this.demo;
+      const feedback = RR.healthFeedback(entity, race.totalTime, !!this.reducedMotion?.matches);
+      this.damageTint(model, feedback.tint);
       model.rotor.rotation.y = race.totalTime * 18; model.tailRotor.rotation.x = race.totalTime * 28;
       const elapsed = race.totalTime - entity.attackStartedAt;
       const strength = !down && entity.attackStartedAt >= 0 && elapsed >= .09 && elapsed < ELBOW_DURATION ? Math.sin(Math.PI / 2 * (elapsed <= ELBOW_HIT_TIME ? (elapsed - .09) / (ELBOW_HIT_TIME - .09) : (ELBOW_DURATION - elapsed) / (ELBOW_DURATION - ELBOW_HIT_TIME))) : 0;
@@ -521,9 +560,19 @@
       model.flames.forEach(flame => { flame.visible = player && race.boosting; });
       model.sirens.forEach((siren, index) => { siren.visible = Math.floor(race.totalTime * 9) % 2 === index; });
       if (model.label) {
-        model.label.visible = model.healthBar.visible = !down && Math.abs(difference) < 170;
-        model.label.material.color.set(entity.attack > 0 ? '#ff667d' : '#ffffff');
-        model.healthBar.scale.x = 2.8 * clamp(entity.health / RR.MAX_HEALTH, 0, 1);
+        model.label.visible = !down && Math.abs(difference) < 170;
+        model.label.material.color.set('#ffffff');
+      }
+      if (model.healthBar) {
+        const visible = Math.abs(difference) < 170 && (!down || feedback.opacity > 0) && (!player || this.cameraMode !== 2 || !!this.demo);
+        model.healthBar.visible = visible && feedback.health > 0;
+        this.healthSegment(model.healthBar, 0, feedback.health);
+        if (model.healthLoss) {
+          model.healthBackdrop.visible = visible;
+          model.healthLoss.visible = visible && feedback.trailHealth > feedback.health;
+          model.healthLoss.material.opacity = feedback.opacity;
+          this.healthSegment(model.healthLoss, feedback.health, feedback.trailHealth);
+        }
       }
     }
     render(race, demo, alpha = 1, previous = null) {

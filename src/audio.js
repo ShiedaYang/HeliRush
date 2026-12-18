@@ -37,7 +37,7 @@
           return buffer;
         })().catch(error=>{
           this.samples.delete(type);this.sampleErrors.set(type,error);
-          console.warn('RR_Kobe audio failed: '+type,error);
+          console.warn('HeliRush audio failed: '+type,error);
           return null;
         }));
       }

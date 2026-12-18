@@ -79,6 +79,7 @@ function mount(options={}){
 }
 
 test('all local page assets and app element references resolve without a network dependency',()=>{
+  assert.doesNotMatch(html,/class="health-scale"/);
   const identifiers=Array.from(html.matchAll(/\bid="([^"]+)"/g),match=>match[1]);
   assert.equal(new Set(identifiers).size,identifiers.length);
   for(const match of source.matchAll(/byId\('([^']+)'\)/g))assert.ok(identifiers.includes(match[1]),match[1]);
@@ -169,6 +170,17 @@ test('reduced motion stops the menu fly-through and unavailable storage is state
   app.state.frame(1000);const before=app.state.rendered.distance;app.state.frame(1100);
   assert.equal(app.state.rendered.distance,before);
   assert.match(app.byId('menu-save-status').textContent,/关闭页面后将丢失/);
+});
+
+test('HUD health fills 0-85 in green, exposes 85-100 as fading loss and keeps meter values accessible',async()=>{
+  const app=mount();await app.byId('play').click();app.state.frame(1000);
+  const race=app.state.rendered;race.state='running';race.buildings=[];race.riders=[];race.police.down=Infinity;race.traffic=[];race.pickups=[];race.clouds=[];
+  race.damage(15,'肘击',false);app.state.frame(1100);
+  assert.equal(app.byId('health-fill').style.width,'85%');assert.equal(app.byId('health-fill').style.background,undefined);
+  assert.equal(app.byId('health-damage').style.left,'85%');assert.equal(app.byId('health-damage').style.width,'15%');assert.equal(app.byId('health-damage').style.opacity,'1');
+  assert.equal(app.byId('health-number').textContent,'85 / 100');assert.equal(app.byId('health-meter').attributes.get('aria-valuenow'),'85');
+  for(let timestamp=1200;timestamp<=1900;timestamp+=100)app.state.frame(timestamp);
+  assert.equal(app.byId('health-damage').style.width,'0%');assert.equal(app.byId('health-damage').style.opacity,'0');assert.equal(app.byId('health-fill').style.width,'85%');
 });
 
 for(const scenario of [

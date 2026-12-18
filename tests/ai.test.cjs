@@ -7,10 +7,11 @@ function isolated(options={}){
   return race;
 }
 function tick(race,seconds,input={}){for(let frame=0;frame<seconds*60;frame++)race.step(1/60,input);}
-test('all AI pilots independently complete every curved circuit without hitting buildings',()=>{
+test('AI navigation completes every curved circuit without building collisions when not fighting',()=>{
   const scenarios=[...TRACKS.map(theme=>({track:theme.id,difficulty:'normal',seed:24})),{track:'coast',difficulty:'easy',seed:7},{track:'coast',difficulty:'hard',seed:99}];
   for(const scenario of scenarios){
     const race=isolated({...scenario,traffic:true});const label=scenario.track+' '+scenario.difficulty;
+    race.riders.forEach(aircraft=>{aircraft.cooldown=Infinity;});
     for(let frame=0;frame<70000&&!race.riders.every(aircraft=>aircraft.finished);frame++){
       const previous=race.riders.map(aircraft=>({...aircraft}));race.step(1/60);
       for(const [index,aircraft] of race.riders.entries()){
@@ -24,6 +25,18 @@ test('all AI pilots independently complete every curved circuit without hitting 
     }
     for(const aircraft of race.riders){assert.equal(aircraft.finished,true,label+' pilot '+aircraft.id+' must not stall');assert.ok((aircraft.avoidCount||0)<5,label+' requires predictive avoidance, not repeated emergency stops');}
   }
+});
+
+test('a complete NPC race remains finishable with mutual elbows, knockback and respawns enabled',()=>{
+  const race=isolated({traffic:true});let exchangedDamage=false;
+  Object.assign(race.riders[0],{distance:0,x:0,altitude:58,speed:50,targetSpeed:60,cooldown:0});
+  Object.assign(race.riders[1],{distance:1,x:5/AIRSPACE_HALF_WIDTH,altitude:58,speed:50,targetSpeed:60,cooldown:0});
+  for(let frame=0;frame<70000&&!race.riders.every(aircraft=>aircraft.finished);frame++){
+    race.step(1/60);
+    exchangedDamage=exchangedDamage||race.riders[0].health<100||race.riders[1].health<100;
+    for(const aircraft of race.riders){assert.ok(Number.isFinite(aircraft.distance));assert.ok(aircraft.health>=0&&aircraft.health<=100);}
+  }
+  assert.equal(exchangedDamage,true);assert.ok(race.riders.every(aircraft=>aircraft.finished));
 });
 test('opponents ahead continue racing instead of waiting for a hovering player',()=>{
   const race=isolated();race.distance=0;race.buildings=[];race.riders=race.riders.slice(0,1);tick(race,8);
@@ -54,21 +67,22 @@ test('a faster AI chooses a passing lane instead of flying through a slower pilo
   }
   assert.ok(passed);assert.ok(follower.distance>leader.distance+80);
 });
-test('AI synchronizes speed for elbow contact and gives an attack warning before damage',()=>{
+test('AI synchronizes speed for elbow contact without advance attack warnings',()=>{
   const race=isolated({difficulty:'hard'});race.distance=0;race.altitude=58;race.speed=50;race.health=race.maxHealth=10000;race.buildings=[];race.riders=race.riders.slice(0,1);
   Object.assign(race.riders[0],{distance:-8,x:.6,altitude:58,speed:50,targetSpeed:65,cooldown:0});
   let warned=false;let hit=false;
   for(let frame=0;frame<1200&&!hit;frame++){
     race.step(1/60,{accelerate:true});
-    for(const event of race.drainEvents()){if(event.type==='warning')warned=true;if(event.type==='hurt'){assert.ok(warned);hit=true;}assert.notEqual(event.type,'crash');}
+    for(const event of race.drainEvents()){if(event.type==='warning')warned=true;if(event.type==='hurt')hit=true;assert.notEqual(event.type,'crash');}
   }
-  assert.ok(warned&&hit);assert.ok(race.health<10000);
+  assert.equal(warned,false);assert.ok(hit);assert.ok(race.health<10000);
 });
-test('a reacting AI can evade an elbow with bounded lateral movement and lift',()=>{
+test('NPC reaction waits for visible animation instead of dodging before the first impact',()=>{
   const race=isolated({difficulty:'hard'});race.distance=0;race.altitude=58;race.buildings=[];race.riders=race.riders.slice(0,1);race.random=()=>0;
   const aircraft=race.riders[0];Object.assign(aircraft,{distance:0,x:2.88/AIRSPACE_HALF_WIDTH,altitude:58,speed:0,targetSpeed:0,cooldown:100});
-  race.attack(1);race.step(1/60);assert.equal(aircraft.evadeUntil,undefined);tick(race,.5);
-  assert.equal(race.hits,0);assert.equal(aircraft.health,100);assert.equal(aircraft.plan.mode,'evade');assert.ok(aircraft.x>4.5/AIRSPACE_HALF_WIDTH);assert.ok(aircraft.altitude>59);
+  race.attack(1);race.step(1/60);assert.equal(aircraft.evadeUntil,undefined);tick(race,.28);
+  assert.equal(race.hits,1);assert.equal(aircraft.health,85);assert.equal(aircraft.evadeUntil,undefined);
+  tick(race,.25);assert.ok(aircraft.evadeUntil>race.time);assert.ok(aircraft.x>4.5/AIRSPACE_HALF_WIDTH);assert.ok(aircraft.altitude>58);
 });
 
 test('AI brakes before a sharp corner and accelerates again on the exit straight',()=>{
